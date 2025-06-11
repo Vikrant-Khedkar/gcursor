@@ -42,8 +42,18 @@ func main() {
 			systemPrompt = config.DefaultSystemPrompt
 		}
 
+		// Get or create the active thread
+		thread, err := config.GetOrCreateActiveThread()
+		if err != nil {
+			fmt.Printf("Error getting active thread: %s\n", err)
+			return
+		}
+		
+		// Add user message to thread
+		thread.AddUserMessage(prompt)
+		
 		// Send prompt to Claude and get response
-		response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt)
+		response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt, thread)
 		if err != nil {
 			fmt.Printf("Error: %s\n", err)
 			os.Exit(1)
@@ -62,7 +72,7 @@ func main() {
 			usage.OutputTokens)
 	} else {
 		// Called as gcursor, use normal command structure
-		rootCmd := SetupCommands()
+		rootCmd := NewRootCommand()
 		if err := rootCmd.Execute(); err != nil {
 			fmt.Println(err)
 			os.Exit(1)

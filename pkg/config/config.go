@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/user"
@@ -12,6 +13,9 @@ const (
 	ConfigDirName    = ".gcursor"
 	ApiKeyFile       = "apikey.txt"
 	SystemPromptFile = "system_prompt.txt"
+	ThreadsDir       = "threads"
+	ActiveThreadFile = "active_thread.txt"
+	DefaultThread    = "default"
 )
 
 // DefaultSystemPrompt is the default system prompt for Claude
@@ -105,4 +109,187 @@ func SaveSystemPrompt(systemPrompt string) error {
 	}
 
 	return nil
+}
+
+// MessageType represents the type of message (user or assistant)
+type MessageType string
+
+const (
+	UserMessage      MessageType = "user"
+	AssistantMessage MessageType = "assistant"
+)
+
+// Message represents a single message in a conversation thread
+type Message struct {
+	Role    MessageType `json:"role"`
+	Content string      `json:"content"`
+}
+
+// Thread represents a conversation thread with Claude
+type Thread struct {
+	Name     string    `json:"name"`
+	Messages []Message `json:"messages"`
+}
+
+// NewThread creates a new empty thread with the given name
+func NewThread(name string) *Thread {
+	return &Thread{
+		Name:     name,
+		Messages: []Message{},
+	}
+}
+
+// AddUserMessage adds a user message to the thread
+func (t *Thread) AddUserMessage(content string) {
+	t.Messages = append(t.Messages, Message{
+		Role:    UserMessage,
+		Content: content,
+	})
+}
+
+// AddAssistantMessage adds an assistant message to the thread
+func (t *Thread) AddAssistantMessage(content string) {
+	t.Messages = append(t.Messages, Message{
+		Role:    AssistantMessage,
+		Content: content,
+	})
+}
+
+// GetThreadsDir returns the directory where threads are stored
+func GetThreadsDir() (string, error) {
+	configDir, err := GetConfigDir()
+	if err != nil {
+		return "", err
+	}
+
+	threadsDir := filepath.Join(configDir, ThreadsDir)
+	if _, err := os.Stat(threadsDir); os.IsNotExist(err) {
+		err = os.MkdirAll(threadsDir, 0755)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	return threadsDir, nil
+}
+
+// GetActiveThreadName returns the name of the active thread
+func GetActiveThreadName() (string, error) {
+	configDir, err := GetConfigDir()
+	if err != nil {
+		return DefaultThread, err
+	}
+
+	activeThreadPath := filepath.Join(configDir, ActiveThreadFile)
+	data, err := os.ReadFile(activeThreadPath)
+	if err != nil {
+		// If no active thread is set, return default
+		return DefaultThread, nil
+	}
+
+	activeThread := strings.TrimSpace(string(data))
+	if activeThread == "" {
+		return DefaultThread, nil
+	}
+
+	return activeThread, nil
+}
+
+// SetActiveThread sets the active thread
+func SetActiveThread(threadName string) error {
+	configDir, err := GetConfigDir()
+	if err != nil {
+		return fmt.Errorf("error getting config directory: %s", err)
+	}
+
+	activeThreadPath := filepath.Join(configDir, ActiveThreadFile)
+	err = os.WriteFile(activeThreadPath, []byte(threadName), 0600)
+	if err != nil {
+		return fmt.Errorf("error saving active thread: %s", err)
+	}
+
+	return nil
+}
+
+// SaveThread saves a thread to disk
+func SaveThread(thread *Thread) error {
+	threadsDir, err := GetThreadsDir()
+	if err != nil {
+		return fmt.Errorf("error getting threads directory: %s", err)
+	}
+
+	threadPath := filepath.Join(threadsDir, thread.Name+".json")
+	threadData, err := json.MarshalIndent(thread, "", "  ")
+	if err != nil {
+		return fmt.Errorf("error marshalling thread data: %s", err)
+	}
+
+	err = os.WriteFile(threadPath, threadData, 0600)
+	if err != nil {
+		return fmt.Errorf("error saving thread data: %s", err)
+	}
+
+	return nil
+}
+
+// LoadThread loads a thread from disk
+func LoadThread(threadName string) (*Thread, error) {
+	threadsDir, err := GetThreadsDir()
+	if err != nil {
+		return nil, fmt.Errorf("error getting threads directory: %s", err)
+	}
+
+	threadPath := filepath.Join(threadsDir, threadName+".json")
+	if _, err := os.Stat(threadPath); os.IsNotExist(err) {
+		// If thread doesn't exist, create a new one
+		thread := NewThread(threadName)
+		return thread, nil
+	}
+
+	threadData, err := os.ReadFile(threadPath)
+	if err != nil {
+		return nil, fmt.Errorf("error reading thread data: %s", err)
+	}
+
+	var thread Thread
+	err = json.Unmarshal(threadData, &thread)
+	if err != nil {
+		return nil, fmt.Errorf("error unmarshalling thread data: %s", err)
+	}
+
+	return &thread, nil
+}
+
+// GetOrCreateActiveThread gets the active thread or creates it if it doesn't exist
+func GetOrCreateActiveThread() (*Thread, error) {
+	threadName, err := GetActiveThreadName()
+	if err != nil {
+		return nil, err
+	}
+
+	return LoadThread(threadName)
+}
+
+// ListThreads returns a list of available threads
+func ListThreads() ([]string, error) {
+	threadsDir, err := GetThreadsDir()
+	if err != nil {
+		return nil, fmt.Errorf("error getting threads directory: %s", err)
+	}
+
+	files, err := os.ReadDir(threadsDir)
+	if err != nil {
+		// If directory doesn't exist or can't be read, return empty list
+		return []string{}, nil
+	}
+
+	threadNames := []string{}
+	for _, file := range files {
+		if !file.IsDir() && strings.HasSuffix(file.Name(), ".json") {
+			threadName := strings.TrimSuffix(file.Name(), ".json")
+			threadNames = append(threadNames, threadName)
+		}
+	}
+
+	return threadNames, nil
 }

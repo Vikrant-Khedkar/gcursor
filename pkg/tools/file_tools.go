@@ -147,10 +147,34 @@ func ParseToolCallArgs(argString string) []string {
 	return args
 }
 
+// ExtractToolCallsAndResponses extracts tool calls and responses from Claude's output
+func ExtractToolCallsAndResponses(response string) (string, string, bool) {
+	// Define regex patterns for tool calls and tool results
+	toolCallPattern := regexp.MustCompile(`<tool>(\w+)\((([\s\S]*?))\)</tool>`)
+	toolResultPattern := regexp.MustCompile(`<tool_result>([\s\S]*?)</tool_result>`)
+	
+	// Find all tool calls and results
+	toolCallMatches := toolCallPattern.FindAllString(response, -1)
+	toolResultMatches := toolResultPattern.FindAllString(response, -1)
+	
+	// Check if any tool calls were found
+	if len(toolCallMatches) == 0 {
+		return "", "", false
+	}
+	
+	// Join all tool calls into a single string
+	toolCalls := strings.Join(toolCallMatches, "\n")
+	
+	// Join all tool results into a single string
+	toolResponses := strings.Join(toolResultMatches, "\n")
+	
+	return toolCalls, toolResponses, true
+}
+
 // DetectAndExecuteToolCalls parses Claude's response for tool calls and executes them
 func DetectAndExecuteToolCalls(response string) string {
 	// Define regex patterns for tool calls - use a more robust pattern that can handle nested content
-	toolCallPattern := regexp.MustCompile(`<tool>(\w+)\(([\s\S]*?)\)</tool>`)
+	toolCallPattern := regexp.MustCompile(`<tool>(\w+)\((([\s\S]*?))\)</tool>`)
 
 	// Find all tool calls in the response
 	matches := toolCallPattern.FindAllStringSubmatch(response, -1)

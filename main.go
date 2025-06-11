@@ -46,8 +46,18 @@ func main() {
 			systemPrompt = config.DefaultSystemPrompt
 		}
 
+		// Get or create the active thread
+		thread, err := config.GetOrCreateActiveThread()
+		if err != nil {
+			fmt.Printf("Error getting active thread: %s\n", err)
+			os.Exit(1)
+		}
+		
+		// Add user message to thread
+		thread.AddUserMessage(prompt)
+		
 		// Send prompt to Claude and get response
-		response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt)
+		response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt, thread)
 		if err != nil {
 			fmt.Printf("Error: %s\n", err)
 			os.Exit(1)
@@ -55,13 +65,20 @@ func main() {
 
 		// Process the response for tool calls
 		processedResponse := tools.DetectAndExecuteToolCalls(response)
+		
+		// Store the AI response in the thread
+		thread.AddAssistantMessage(processedResponse)
+		
+		// Save the updated thread
+		if err := config.SaveThread(thread); err != nil {
+			fmt.Printf("Warning: Failed to save thread: %s\n", err)
+		}
 
 		// Print Claude's response
 		fmt.Println()
 		fmt.Println("🤖 GG:")
-		fmt.Println(processedResponse)
-		fmt.Println()
-		fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n",
+		fmt.Print(processedResponse)
+		fmt.Printf("\n[Input tokens: %d, Output tokens: %d]",
 			usage.InputTokens,
 			usage.OutputTokens)
 	} else {
@@ -102,8 +119,15 @@ func setupCommands() *cobra.Command {
 				systemPrompt = config.DefaultSystemPrompt
 			}
 
+			// Get or create the active thread
+			thread, err := config.GetOrCreateActiveThread()
+			if err != nil {
+				fmt.Printf("Error getting active thread: %s\n", err)
+				return
+			}
+			
 			// Start interactive loop
-			fmt.Println("Starting gcursor session with Claude. Type 'exit' to quit.")
+			fmt.Printf("Starting gcursor session with Claude in thread '%s'. Type 'exit' to quit.\n", thread.Name)
 			scanner := bufio.NewScanner(os.Stdin)
 
 			for {
@@ -117,8 +141,11 @@ func setupCommands() *cobra.Command {
 					break
 				}
 
+				// Add user message to thread
+				thread.AddUserMessage(prompt)
+				
 				// Send prompt to Claude
-				response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt)
+				response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt, thread)
 				if err != nil {
 					fmt.Printf("Error: %s\n", err)
 					continue
@@ -126,12 +153,20 @@ func setupCommands() *cobra.Command {
 
 				// Process the response for tool calls
 				processedResponse := tools.DetectAndExecuteToolCalls(response)
+				
+				// Store the AI response in the thread
+				thread.AddAssistantMessage(processedResponse)
+				
+				// Save the updated thread
+				if err := config.SaveThread(thread); err != nil {
+					fmt.Printf("Warning: Failed to save thread: %s\n", err)
+				}
 
 				// Print Claude's response
 				fmt.Println()
 				fmt.Println("🤖 Claude:")
-				fmt.Println(processedResponse)
-				fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n",
+				fmt.Print(processedResponse)
+				fmt.Printf("\n[Input tokens: %d, Output tokens: %d]",
 					usage.InputTokens,
 					usage.OutputTokens)
 			}
@@ -167,17 +202,20 @@ func setupCommands() *cobra.Command {
 			if len(args) == 0 {
 				systemPrompt, err := config.GetSystemPrompt()
 				if err != nil || systemPrompt == "" {
-					fmt.Println("Current system prompt (default):\n")
+					fmt.Println("Current system prompt (default):")
+					fmt.Println()
 					fmt.Println(config.DefaultSystemPrompt)
 				} else {
-					fmt.Println("Current system prompt:\n")
+					fmt.Println("Current system prompt:")
+					fmt.Println()
 					fmt.Println(systemPrompt)
 				}
 				return
 			}
 
 			// Set new system prompt
-			fmt.Println("Enter new system prompt (or 'default' to reset):\n")
+			fmt.Println("Enter new system prompt (or 'default' to reset):")
+			fmt.Println()
 			scanner := bufio.NewScanner(os.Stdin)
 			var newPrompt strings.Builder
 

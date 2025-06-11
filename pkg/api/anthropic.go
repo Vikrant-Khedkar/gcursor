@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+	
+	"github.com/vikrant/gcursor/pkg/config"
 )
 
 const (
@@ -52,18 +54,40 @@ type Usage struct {
 }
 
 // SendPromptToClaude sends a prompt to Claude API and returns the response
-func SendPromptToClaude(prompt string, apiKey string, systemPrompt string) (string, *Usage, error) {
+func SendPromptToClaude(prompt string, apiKey string, systemPrompt string, thread *config.Thread) (string, *Usage, error) {
+	// Create a new request with the given model and system prompt
 	request := AnthropicRequest{
 		Model:     Model,
 		MaxTokens: 4096,
-		Messages: []Message{
-			{
-				Role:    "user",
-				Content: prompt,
-			},
-		},
 		Temperature: 0.7,
 		System:      systemPrompt,
+	}
+	
+	// Initialize messages array
+	request.Messages = []Message{}
+
+	// If thread is provided, convert thread messages to Anthropic messages
+	if thread != nil && len(thread.Messages) > 0 {
+		for _, msg := range thread.Messages {
+			// Convert config.MessageType to string for Anthropic API
+			role := "user"
+			if msg.Role == config.AssistantMessage {
+				role = "assistant"
+			}
+			
+			request.Messages = append(request.Messages, Message{
+				Role:    role,
+				Content: msg.Content,
+			})
+		}
+	}
+	
+	// If the last message is not from the user, or there are no messages, add current prompt as a user message
+	if len(request.Messages) == 0 || request.Messages[len(request.Messages)-1].Role != "user" {
+		request.Messages = append(request.Messages, Message{
+			Role:    "user",
+			Content: prompt,
+		})
 	}
 
 	jsonData, err := json.Marshal(request)
