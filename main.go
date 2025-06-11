@@ -12,6 +12,7 @@ import (
 	"github.com/vikrant/gcursor/pkg/api"
 	"github.com/vikrant/gcursor/pkg/config"
 	"github.com/vikrant/gcursor/pkg/tools"
+	"github.com/vikrant/gcursor/pkg/ui"
 	"github.com/vikrant/gcursor/pkg/utils"
 )
 
@@ -36,7 +37,7 @@ func main() {
 		// Get API key
 		apiKey, err := config.GetAPIKey()
 		if err != nil || apiKey == "" {
-			fmt.Println("API key not found. Please set your API key first with 'gcursor config'.")
+			ui.PrintError("API key not found. Please set your API key first with 'gcursor config'.")
 			os.Exit(1)
 		}
 
@@ -56,10 +57,14 @@ func main() {
 		// Add user message to thread
 		thread.AddUserMessage(prompt)
 		
-		// Send prompt to Claude and get response
+		// Show spinner while waiting for GG's response
+		spinner := ui.StartSpinner("Waiting for GG's response...")
+		
+		// Send prompt to GG and get response
 		response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt, thread)
+		spinner.Stop()
 		if err != nil {
-			fmt.Printf("Error: %s\n", err)
+			ui.PrintError(fmt.Sprintf("%s", err))
 			os.Exit(1)
 		}
 
@@ -74,13 +79,11 @@ func main() {
 			fmt.Printf("Warning: Failed to save thread: %s\n", err)
 		}
 
-		// Print Claude's response
-		fmt.Println()
-		fmt.Println("🤖 GG:")
-		fmt.Print(processedResponse)
-		fmt.Printf("\n[Input tokens: %d, Output tokens: %d]",
-			usage.InputTokens,
-			usage.OutputTokens)
+		// Print GG's response with formatting
+		ui.PrintDivider()
+		ui.PrintAssistantPrefix()
+		fmt.Println(ui.FormatResponse(processedResponse))
+		ui.PrintTokenUsage(usage.InputTokens, usage.OutputTokens)
 	} else {
 		// Called as gcursor, use normal command structure
 		rootCmd := setupCommands()
@@ -97,18 +100,18 @@ func setupCommands() *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:   "gcursor",
 		Short: "A global CLI for Gcursor",
-		Long:  "Gcursor is a global CLI for interacting with Claude",
+		Long:  "Gcursor is a global CLI for interacting with GG",
 	}
 
 	// Start command
 	startCmd := &cobra.Command{
 		Use:   "start",
-		Short: "Start a new gcursor session with Claude",
+		Short: "Start a new gcursor session with GG",
 		Run: func(cmd *cobra.Command, args []string) {
 			// Get API key
 			apiKey, err := config.GetAPIKey()
 			if err != nil || apiKey == "" {
-				fmt.Println("API key not found. Please set your API key first with 'gcursor config'.")
+				ui.PrintError("API key not found. Please set your API key first with 'gcursor config'.")
 				cmd.Help()
 				return
 			}
@@ -127,11 +130,14 @@ func setupCommands() *cobra.Command {
 			}
 			
 			// Start interactive loop
-			fmt.Printf("Starting gcursor session with Claude in thread '%s'. Type 'exit' to quit.\n", thread.Name)
+			ui.PrintHeader("gcursor CLI")
+			ui.PrintThreadInfo(thread.Name, len(thread.Messages))
+			ui.PrintInfo("Type 'exit' to quit.")
 			scanner := bufio.NewScanner(os.Stdin)
 
 			for {
-				fmt.Print("\nYou: ")
+				ui.PrintDivider()
+				ui.PrintUserPrompt()
 				if !scanner.Scan() {
 					break
 				}
@@ -144,10 +150,14 @@ func setupCommands() *cobra.Command {
 				// Add user message to thread
 				thread.AddUserMessage(prompt)
 				
+				// Show spinner while waiting for GG's response
+				spinner := ui.StartSpinner("Waiting for GG's response...")
+
 				// Send prompt to Claude
 				response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt, thread)
+				spinner.Stop()
 				if err != nil {
-					fmt.Printf("Error: %s\n", err)
+					ui.PrintError(fmt.Sprintf("%s", err))
 					continue
 				}
 
@@ -162,13 +172,11 @@ func setupCommands() *cobra.Command {
 					fmt.Printf("Warning: Failed to save thread: %s\n", err)
 				}
 
-				// Print Claude's response
-				fmt.Println()
-				fmt.Println("🤖 Claude:")
-				fmt.Print(processedResponse)
-				fmt.Printf("\n[Input tokens: %d, Output tokens: %d]",
-					usage.InputTokens,
-					usage.OutputTokens)
+				// Print GG's response with formatting
+				ui.PrintDivider()
+				ui.PrintAssistantPrefix()
+				fmt.Println(ui.FormatResponse(processedResponse))
+				ui.PrintTokenUsage(usage.InputTokens, usage.OutputTokens)
 			}
 		},
 	}
@@ -176,45 +184,46 @@ func setupCommands() *cobra.Command {
 	// Config command
 	configCmd := &cobra.Command{
 		Use:   "config",
-		Short: "Set your API key for Claude",
+		Short: "Set your API key for GG",
 		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Print("Enter your Claude API key: ")
+			ui.PrintSection("API Key Configuration")
+			fmt.Print(ui.Prompt("Enter your API key: "))
 			scanner := bufio.NewScanner(os.Stdin)
 			scanner.Scan()
 			apiKey := scanner.Text()
 
 			if apiKey == "" {
-				fmt.Println("API key cannot be empty.")
+				ui.PrintError("API key cannot be empty.")
 				return
 			}
 
 			config.SaveAPIKey(apiKey)
-			fmt.Println("API key saved successfully.")
+			ui.PrintSuccess("API key saved successfully.")
 		},
 	}
 
 	// System command
 	systemCmd := &cobra.Command{
 		Use:   "system",
-		Short: "Set or view system prompt for Claude",
+		Short: "Set or view system prompt for GG",
 		Run: func(cmd *cobra.Command, args []string) {
 			// Check if we should display current system prompt
 			if len(args) == 0 {
 				systemPrompt, err := config.GetSystemPrompt()
 				if err != nil || systemPrompt == "" {
-					fmt.Println("Current system prompt (default):")
-					fmt.Println()
-					fmt.Println(config.DefaultSystemPrompt)
+					ui.PrintSection("Current System Prompt (default)")
+					fmt.Printf("%s\n", ui.Info(config.DefaultSystemPrompt))
 				} else {
-					fmt.Println("Current system prompt:")
-					fmt.Println()
-					fmt.Println(systemPrompt)
+					ui.PrintSection("Current System Prompt")
+					fmt.Printf("%s\n", ui.Info(systemPrompt))
 				}
 				return
 			}
 
 			// Set new system prompt
-			fmt.Println("Enter new system prompt (or 'default' to reset):")
+			ui.PrintSection("Set New System Prompt")
+			fmt.Println(ui.Info("Enter new system prompt (or 'default' to reset):"))
+			fmt.Println(ui.Info("When done, type 'EOF' on a new line."))
 			fmt.Println()
 			scanner := bufio.NewScanner(os.Stdin)
 			var newPrompt strings.Builder
@@ -232,10 +241,10 @@ func setupCommands() *cobra.Command {
 			if promptText == "" || promptText == "default\n" {
 				// Reset to default by saving empty string
 				config.SaveSystemPrompt("")
-				fmt.Println("System prompt reset to default.")
+				ui.PrintSuccess("System prompt reset to default.")
 			} else {
 				config.SaveSystemPrompt(promptText)
-				fmt.Println("System prompt updated successfully.")
+				ui.PrintSuccess("System prompt updated successfully.")
 			}
 		},
 	}
@@ -245,12 +254,16 @@ func setupCommands() *cobra.Command {
 		Use:   "install",
 		Short: "Install gcursor globally",
 		Run: func(cmd *cobra.Command, args []string) {
+			ui.PrintSection("Global Installation")
+			fmt.Println("Creating symlinks in /usr/local/bin (requires admin privileges)...")
+			
+			// Don't use spinner for sudo operations that require password input
 			err := utils.InstallGlobal()
 			if err != nil {
-				fmt.Printf("Error installing globally: %s\n", err)
+				ui.PrintError(fmt.Sprintf("Error installing globally: %s", err))
 				return
 			}
-			fmt.Println("Installed globally! You can now use 'gcursor' or 'gg' from anywhere.")
+			ui.PrintSuccess("Installed globally! You can now use 'gcursor' or 'gg' from anywhere.")
 		},
 	}
 

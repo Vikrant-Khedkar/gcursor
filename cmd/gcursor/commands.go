@@ -11,14 +11,15 @@ import (
 	"github.com/vikrant/gcursor/pkg/api"
 	"github.com/vikrant/gcursor/pkg/config"
 	"github.com/vikrant/gcursor/pkg/tools"
+	"github.com/vikrant/gcursor/pkg/ui"
 )
 
 // NewRootCommand returns the root cobra command for gcursor.
 func NewRootCommand() *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:   "gcursor",
-		Short: "CLI tool to interact with Claude AI",
-		Long:  "gcursor - A CLI tool to interact with Claude AI",
+		Short: "CLI tool to interact with GG AI",
+		Long:  "gcursor - A CLI tool to interact with GG AI",
 	}
 	
 	// Register all subcommands
@@ -37,13 +38,13 @@ func NewRootCommand() *cobra.Command {
 func newPromptCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "prompt [prompt]",
-		Short: "Process a single prompt with Claude",
-		Long:  "Process a single prompt with Claude and return the response.",
+		Short: "Process a single prompt with GG",
+		Long:  "Process a single prompt with GG and return the response.",
 		Args:  cobra.MinimumNArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			apiKey, err := config.GetAPIKey()
 			if err != nil || apiKey == "" {
-				fmt.Println("API key not found. Please set your API key first with 'gcursor config'.")
+				ui.PrintError("API key not found. Please set your API key first with 'gcursor config'.")
 				os.Exit(1)
 			}
 			prompt := strings.Join(args, " ")
@@ -59,21 +60,22 @@ func newSetAPIKeyCommand() *cobra.Command {
 		Short: "Configure gcursor settings",
 		Long:  "Configure gcursor settings, such as API key.",
 		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Print("Enter your Anthropic API key: ")
+			ui.PrintSection("API Key Configuration")
+			fmt.Print(ui.Prompt("Enter your Anthropic API key: "))
 			scanner := bufio.NewScanner(os.Stdin)
 			scanner.Scan()
 			apiKey := scanner.Text()
 
 			if apiKey == "" {
-				fmt.Println("API key cannot be empty.")
+				ui.PrintError("API key cannot be empty.")
 				return
 			}
 
 			if err := config.SaveAPIKey(apiKey); err != nil {
-				fmt.Printf("Error saving API key: %s\n", err)
+				ui.PrintError(fmt.Sprintf("Error saving API key: %s", err))
 				return
 			}
-			fmt.Println("API key saved successfully!")
+			ui.PrintSuccess("API key saved successfully!")
 		},
 	}
 }
@@ -82,15 +84,18 @@ func newSetAPIKeyCommand() *cobra.Command {
 func newSetSystemPromptCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "system",
-		Short: "Set the system prompt for Claude",
-		Long:  "Set the system prompt that will be sent with every request to Claude.",
+		Short: "Set the system prompt for GG",
+		Long:  "Set the system prompt that will be sent with every request to GG.",
 		Run: func(cmd *cobra.Command, args []string) {
 			currentPrompt, err := config.GetSystemPrompt()
 			if err == nil && currentPrompt != "" {
-				fmt.Printf("Current system prompt: %s\n\n", currentPrompt)
+				ui.PrintSection("Current System Prompt")
+				fmt.Printf("%s\n", ui.Info(currentPrompt))
 			}
 
-			fmt.Println("Enter new system prompt (or press Enter to use the default):\nType on multiple lines. When done, press Ctrl+D (Unix) or Ctrl+Z followed by Enter (Windows)")
+			ui.PrintSection("Set New System Prompt")
+			fmt.Println(ui.Info("Enter new system prompt (or press Enter to use the default):"))
+			fmt.Println(ui.Info("Type on multiple lines. When done, press Ctrl+D (Unix) or Ctrl+Z followed by Enter (Windows)"))
 
 			var promptBuilder strings.Builder
 			scanner := bufio.NewScanner(os.Stdin)
@@ -102,14 +107,14 @@ func newSetSystemPromptCommand() *cobra.Command {
 			systemPrompt := strings.TrimSpace(promptBuilder.String())
 			if systemPrompt == "" {
 				systemPrompt = config.DefaultSystemPrompt
-				fmt.Println("Using default system prompt.")
+				ui.PrintInfo("Using default system prompt.")
 			}
 
 			if err := config.SaveSystemPrompt(systemPrompt); err != nil {
-				fmt.Printf("Error saving system prompt: %s\n", err)
+				ui.PrintError(fmt.Sprintf("Error saving system prompt: %s", err))
 				return
 			}
-			fmt.Println("System prompt saved successfully!")
+			ui.PrintSuccess("System prompt saved successfully!")
 		},
 	}
 }
@@ -123,30 +128,32 @@ func newInteractiveCommand() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			apiKey, err := config.GetAPIKey()
 			if err != nil || apiKey == "" {
-				fmt.Println("API key not found. Please set your API key first.")
+				ui.PrintError("API key not found. Please set your API key first.")
 				os.Exit(1)
 			}
 
-			fmt.Println("🚀 gcursor started! Use 'gg <prompt>' to interact with Gcursor.")
-			fmt.Println("Type 'exit' to quit.")
+			ui.PrintHeader("gcursor CLI")
+			ui.PrintInfo("🚀 gcursor started! Use 'gg <prompt>' to interact with Gcursor.")
+			ui.PrintInfo("Type 'exit' to quit.")
 
 			scanner := bufio.NewScanner(os.Stdin)
 			for {
-				fmt.Print("> ")
+				ui.PrintDivider()
+				fmt.Print(ui.Prompt("> "))
 				if !scanner.Scan() {
 					break
 				}
 
 				input := scanner.Text()
 				if input == "exit" {
-					fmt.Println("Goodbye! 👋")
+					ui.PrintSuccess("Goodbye! 👋")
 					break
 				}
 
 				if strings.HasPrefix(input, "gg ") {
 					prompt := strings.TrimPrefix(input, "gg ")
 					if prompt == "" {
-						fmt.Println("Please provide a prompt after 'gg'")
+						ui.PrintError("Please provide a prompt after 'gg'")
 						continue
 					}
 					handlePrompt(prompt, apiKey)
@@ -161,7 +168,7 @@ func newThreadCommand() *cobra.Command {
 	threadCmd := &cobra.Command{
 		Use:   "thread",
 		Short: "Manage conversation threads",
-		Long:  "Manage conversation threads with Claude AI",
+		Long:  "Manage conversation threads with GG AI",
 	}
 	
 	// Add subcommands
@@ -183,7 +190,7 @@ func newThreadListCommand() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			activeThread, err := config.GetActiveThreadName()
 			if err != nil {
-				fmt.Printf("Error getting active thread: %s\n", err)
+				ui.PrintError(fmt.Sprintf("Error getting active thread: %s", err))
 				return
 			}
 			
@@ -193,17 +200,18 @@ func newThreadListCommand() *cobra.Command {
 				return
 			}
 			
+			ui.PrintSection("Conversation Threads")
 			if len(threads) == 0 {
-				fmt.Println("No threads found. Current active thread is '", activeThread, "' (empty)")
+				ui.PrintInfo(fmt.Sprintf("No threads found. Current active thread is '%s' (empty)", activeThread))
 				return
 			}
 			
-			fmt.Println("Available threads:")
+			ui.PrintInfo("Available threads:")
 			for _, name := range threads {
 				if name == activeThread {
-					fmt.Printf("* %s (active)\n", name)
+					fmt.Printf("%s %s %s\n", ui.Info("✓"), ui.Highlight(name), ui.Info("(active)"))
 				} else {
-					fmt.Printf("  %s\n", name)
+					fmt.Printf("%s %s\n", ui.Info("·"), name)
 				}
 			}
 		},
@@ -225,17 +233,17 @@ func newThreadCreateCommand() *cobra.Command {
 			
 			// Save it
 			if err := config.SaveThread(thread); err != nil {
-				fmt.Printf("Error creating thread: %s\n", err)
+				ui.PrintError(fmt.Sprintf("Error creating thread: %s", err))
 				return
 			}
 			
 			// Set as active
 			if err := config.SetActiveThread(threadName); err != nil {
-				fmt.Printf("Error setting thread as active: %s\n", err)
+				ui.PrintError(fmt.Sprintf("Error setting thread as active: %s", err))
 				return
 			}
 			
-			fmt.Printf("Created and switched to thread: %s\n", threadName)
+			ui.PrintSuccess(fmt.Sprintf("Created and switched to thread: %s", threadName))
 		},
 	}
 }
@@ -269,19 +277,19 @@ func newThreadSwitchCommand() *cobra.Command {
 				// If thread doesn't exist, create it
 				thread := config.NewThread(threadName)
 				if err := config.SaveThread(thread); err != nil {
-					fmt.Printf("Error creating thread: %s\n", err)
+					ui.PrintError(fmt.Sprintf("Error creating thread: %s", err))
 					return
 				}
-				fmt.Printf("Created new thread: %s\n", threadName)
+				ui.PrintSuccess(fmt.Sprintf("Created new thread: %s", threadName))
 			}
 			
 			// Set as active thread
 			if err := config.SetActiveThread(threadName); err != nil {
-				fmt.Printf("Error switching thread: %s\n", err)
+				ui.PrintError(fmt.Sprintf("Error switching thread: %s", err))
 				return
 			}
 			
-			fmt.Printf("Switched to thread: %s\n", threadName)
+			ui.PrintSuccess(fmt.Sprintf("Switched to thread: %s", threadName))
 		},
 	}
 }
@@ -292,21 +300,30 @@ func handlePrompt(prompt string, apiKey string) {
 	if err != nil || systemPrompt == "" {
 		systemPrompt = config.DefaultSystemPrompt
 	}
+	
+	// Show we're working on the prompt
+	ui.PrintDivider()
 
 	// Get or create the active thread
 	thread, err := config.GetOrCreateActiveThread()
 	if err != nil {
-		fmt.Printf("Error getting active thread: %s\n", err)
+		ui.PrintError(fmt.Sprintf("Error getting active thread: %s", err))
 		return
 	}
 	
 	// Add user message to thread
 	thread.AddUserMessage(prompt)
 
-	// Send prompt to Claude
+	// Show spinner while waiting for GG's response
+	spinner := ui.StartSpinner("Waiting for GG's response...")
+	
+	// Send prompt to GG
 	response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt, thread)
+	// Stop spinner
+	spinner.Stop()
+	
 	if err != nil {
-		fmt.Printf("Error: %s\n", err)
+		ui.PrintError(fmt.Sprintf("Error: %s", err))
 		return
 	}
 
@@ -318,13 +335,11 @@ func handlePrompt(prompt string, apiKey string) {
 	
 	// Save the updated thread
 	if err := config.SaveThread(thread); err != nil {
-		fmt.Printf("Warning: Failed to save thread: %s\n", err)
+		ui.PrintError(fmt.Sprintf("Warning: Failed to save thread: %s", err))
 	}
 
-	// Print Claude's response with token usage
-	fmt.Println("\n🤖 Claude:")
-	fmt.Print(processedResponse)
-	fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n", 
-		usage.InputTokens, 
-		usage.OutputTokens)
+	// Print GG's response with formatting
+	ui.PrintAssistantPrefix()
+	fmt.Println(ui.FormatResponse(processedResponse))
+	ui.PrintTokenUsage(usage.InputTokens, usage.OutputTokens)
 }
