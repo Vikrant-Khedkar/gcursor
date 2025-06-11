@@ -1,4 +1,4 @@
-module gcursor
+module github.com/vikrant/gcursor
 
 go 1.21
 

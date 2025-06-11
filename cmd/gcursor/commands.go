@@ -1,0 +1,207 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/vikrant/gcursor/pkg/api"
+	"github.com/vikrant/gcursor/pkg/config"
+	"github.com/vikrant/gcursor/pkg/tools"
+	"github.com/vikrant/gcursor/pkg/utils"
+)
+
+// SetupCommands initializes all commands for the application
+func SetupCommands() *cobra.Command {
+	// Root command
+	rootCmd := &cobra.Command{
+		Use:   "gcursor",
+		Short: "A global CLI for Gcursor",
+		Long:  `gcursor is a command line tool that allows you to interact with Gcursor from anywhere in your terminal.`,
+		Run: func(cmd *cobra.Command, args []string) {
+			if len(args) > 0 {
+				// If arguments are provided directly to gcursor, treat them as a prompt
+				prompt := strings.Join(args, " ")
+				apiKey, err := config.GetAPIKey()
+				if err != nil || apiKey == "" {
+					fmt.Println("API key not found. Please set your API key first with 'gcursor config'.")
+					os.Exit(1)
+				}
+				handlePrompt(prompt, apiKey)
+			} else {
+				// If no arguments, show help
+				cmd.Help()
+			}
+		},
+	}
+
+	// Start command
+	startCmd := &cobra.Command{
+		Use:   "start",
+		Short: "Start the gcursor session",
+		Long:  `Start a new session to interact with Gcursor using the 'gg' prefix.`,
+		Run: func(cmd *cobra.Command, args []string) {
+			apiKey, err := config.GetAPIKey()
+			if err != nil || apiKey == "" {
+				fmt.Println("API key not found. Please set your API key first.")
+				os.Exit(1)
+			}
+
+			fmt.Println("🚀 gcursor started! Use 'gg <prompt>' to interact with Gcursor.")
+			fmt.Println("Type 'exit' to quit.")
+
+			scanner := bufio.NewScanner(os.Stdin)
+			for {
+				fmt.Print("> ")
+				if !scanner.Scan() {
+					break
+				}
+
+				input := scanner.Text()
+				if input == "exit" {
+					fmt.Println("Goodbye! 👋")
+					break
+				}
+
+				if strings.HasPrefix(input, "gg ") {
+					prompt := strings.TrimPrefix(input, "gg ")
+					if prompt == "" {
+						fmt.Println("Please provide a prompt after 'gg'")
+						continue
+					}
+					handlePrompt(prompt, apiKey)
+				}
+			}
+		},
+	}
+
+	// Set API key command
+	setAPIKeyCmd := &cobra.Command{
+		Use:   "config",
+		Short: "Configure gcursor settings",
+		Long:  `Configure gcursor settings, such as API key.`,
+		Run: func(cmd *cobra.Command, args []string) {
+			fmt.Print("Enter your Anthropic API key: ")
+			scanner := bufio.NewScanner(os.Stdin)
+			scanner.Scan()
+			apiKey := scanner.Text()
+
+			if apiKey == "" {
+				fmt.Println("API key cannot be empty.")
+				return
+			}
+
+			if err := config.SaveAPIKey(apiKey); err != nil {
+				fmt.Printf("Error saving API key: %s\n", err)
+				return
+			}
+			fmt.Println("API key saved successfully!")
+		},
+	}
+
+	// Set system prompt command
+	setSystemPromptCmd := &cobra.Command{
+		Use:   "system",
+		Short: "Set the system prompt for Claude",
+		Long:  `Set the system prompt that will be sent with every request to Claude.`,
+		Run: func(cmd *cobra.Command, args []string) {
+			currentPrompt, err := config.GetSystemPrompt()
+			if err == nil && currentPrompt != "" {
+				fmt.Printf("Current system prompt: %s\n\n", currentPrompt)
+			}
+
+			fmt.Println("Enter new system prompt (or press Enter to use the default):\nType on multiple lines. When done, press Ctrl+D (Unix) or Ctrl+Z followed by Enter (Windows)")
+
+			var promptBuilder strings.Builder
+			scanner := bufio.NewScanner(os.Stdin)
+			for scanner.Scan() {
+				promptBuilder.WriteString(scanner.Text())
+				promptBuilder.WriteString("\n")
+			}
+
+			systemPrompt := strings.TrimSpace(promptBuilder.String())
+			if systemPrompt == "" {
+				systemPrompt = config.DefaultSystemPrompt
+				fmt.Println("Using default system prompt.")
+			}
+
+			if err := config.SaveSystemPrompt(systemPrompt); err != nil {
+				fmt.Printf("Error saving system prompt: %s\n", err)
+				return
+			}
+			fmt.Println("System prompt saved successfully!")
+		},
+	}
+
+	// Command for the 'gg' alias to process a single prompt
+	ggCmd := &cobra.Command{
+		Use:   "gg [prompt]",
+		Short: "Process a single prompt with Claude",
+		Long:  `Process a single prompt with Claude and return the response.`,
+		Args:  cobra.MinimumNArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			apiKey, err := config.GetAPIKey()
+			if err != nil || apiKey == "" {
+				fmt.Println("API key not found. Please set your API key first with 'gcursor config'.")
+				os.Exit(1)
+			}
+			prompt := strings.Join(args, " ")
+			handlePrompt(prompt, apiKey)
+		},
+	}
+
+	// Install command for creating the gg symlink
+	installCmd := &cobra.Command{
+		Use:   "install",
+		Short: "Install gcursor globally",
+		Long:  `Install gcursor globally and create the 'gg' alias for direct access.`,
+		Run: func(cmd *cobra.Command, args []string) {
+			err := utils.InstallGlobal()
+			if err != nil {
+				fmt.Printf("Error installing globally: %s\n", err)
+				os.Exit(1)
+			}
+			fmt.Println("Installed globally! You can now use 'gcursor' and 'gg' commands.")
+		},
+	}
+
+	// Add all commands to root
+	rootCmd.AddCommand(startCmd)
+	rootCmd.AddCommand(setAPIKeyCmd)
+	rootCmd.AddCommand(setSystemPromptCmd)
+	rootCmd.AddCommand(ggCmd)
+	rootCmd.AddCommand(installCmd)
+
+	return rootCmd
+}
+
+// handlePrompt processes a user prompt and sends it to Claude
+func handlePrompt(prompt string, apiKey string) {
+	// Get system prompt
+	systemPrompt, err := config.GetSystemPrompt()
+	if err != nil || systemPrompt == "" {
+		systemPrompt = config.DefaultSystemPrompt
+	}
+
+	// Send prompt to Claude
+	response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt)
+	if err != nil {
+		fmt.Printf("Error: %s\n", err)
+		return
+	}
+
+	// Process the response for tool calls
+	processedResponse := tools.DetectAndExecuteToolCalls(response)
+
+	// Print Claude's response
+	fmt.Println()
+	fmt.Println("🤖 Claude:")
+	fmt.Println(processedResponse)
+	fmt.Println()
+	fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n",
+		usage.InputTokens,
+		usage.OutputTokens)
+}

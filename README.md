@@ -17,31 +17,46 @@ A global CLI tool for interacting with Gcursor from anywhere in your terminal.
 
 ## Installation
 
-### Option 1: Using the install script
+### Option 1: Using the built-in install command
 
-1. Clone or download this repository
-2. Navigate to the project directory
-3. Run the installation script:
-
+1. Clone this repository:
 ```bash
-chmod +x install.sh
-./install.sh
+git clone https://github.com/vikrant/gcursor.git
 ```
 
-### Option 2: Manual installation
-
-1. Clone or download this repository
-2. Navigate to the project directory
-3. Build the Go binary:
-
+2. Navigate to the project directory:
 ```bash
-go build -o gcursor
+cd gcursor
+```
+
+3. Build and install in one go:
+```bash
+go build && ./gcursor install
+```
+
+This will build the binary and create symlinks for both `gcursor` and `gg` in `/usr/local/bin/`, making them globally accessible.
+
+### Option 2: Manual build and install
+
+1. Clone this repository:
+```bash
+git clone https://github.com/vikrant/gcursor.git
+```
+
+2. Navigate to the project directory:
+```bash
+cd gcursor
+```
+
+3. Build the Go binary:
+```bash
+go build
 ```
 
 4. Move the binary to a location in your PATH:
-
 ```bash
 sudo mv gcursor /usr/local/bin/
+sudo ln -s /usr/local/bin/gcursor /usr/local/bin/gg
 sudo chmod +x /usr/local/bin/gcursor
 ```
 
@@ -88,6 +103,16 @@ To exit the session, type:
 ```
 > exit
 ```
+
+## Project Structure
+
+The codebase is modularized into the following packages:
+
+- `cmd/gcursor/`: Command handling code (main CLI entry points)
+- `pkg/api/`: API client for Anthropic's Claude API
+- `pkg/config/`: Configuration management for API keys and system prompts
+- `pkg/tools/`: File manipulation tools and tool call execution logic
+- `pkg/utils/`: Utility functions like global installation
 
 ## License
 
