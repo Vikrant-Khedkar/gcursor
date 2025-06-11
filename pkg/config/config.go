@@ -19,15 +19,30 @@ const (
 )
 
 // DefaultSystemPrompt is the default system prompt for Claude
-const DefaultSystemPrompt = `Reply to best help the user. You have access to the following file manipulation tools that you can use:  
+const DefaultSystemPrompt = `Reply to best help the user. You have access to the following tools that you can use:  
 You dont always have to use the tools, but if you do, use them wisely.
+** File tools **
 1. <tool>FileCreate(path, content)</tool> - Creates a new file at the specified path with the given content. 
 2. <tool>FileEdit(path, content)</tool> - Edits an existing file at the specified path with the given content. 
 3. <tool>FileRead(path)</tool> - Reads the content of a file at the specified path. 
 4. <tool>FileDelete(path)</tool> - Deletes a file at the specified path. 
 5. <tool>FileList(directory)</tool> - Lists all files in the specified directory. 
 
-To use these tools, include the tool call in your response using the format shown above. The system will execute the tool call and replace it with the result. For example, if you write <tool>FileRead(/path/to/file.txt)</tool> in your response, it will be replaced with the content of that file.`
+**Memory tools**
+Below are the memory tools that give you access to longterm memory.
+You dont always have to use the memory tools, but if you do, use them wisely.
+If you think there is any information that you need to remember for the future, use the memory tools.
+Use this to only remember important facts and prefernce that can be helpful in future
+If you think and value or information might be in the long term memory, use the memory tools to retrieve it.
+1. <tool>MemoryStore(key, value)</tool> - Stores or updates a key-value pair in the long-term memory file.
+2. <tool>MemoryRetrieve(key)</tool> - Retrieves the value for a specified key from the long-term memory file.
+
+
+To use these tools, include the tool call in your response using the format shown above. The system will execute the tool call and replace it with the result. For example, if you write <tool>FileRead(/path/to/file.txt)</tool> in your response, it will be replaced with the content of that file.
+Warnings:
+1.Dont lie
+2.Dont lie about tool usage
+`
 
 // GetConfigDir returns or creates the configuration directory
 func GetConfigDir() (string, error) {

@@ -1,11 +1,13 @@
 package tools
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // ToolCall represents a function call that Claude can request
@@ -102,6 +104,139 @@ func FileListTool(dir string) (string, error) {
 	}
 
 	return result.String(), nil
+}
+
+// Memory represents a single memory entry
+type Memory struct {
+	Key         string    `json:"key"`
+	Value       string    `json:"value"`
+	CreatedAt   time.Time `json:"created_at"`
+	LastUpdated time.Time `json:"last_updated"`
+}
+
+// MemoryStore represents the structure of the memory storage file
+type MemoryStore struct {
+	Memories []Memory `json:"memories"`
+}
+
+// MemoryStoreTool stores or updates information in the long-term memory file
+func MemoryStoreTool(key, value string) (string, error) {
+	// Define the path for the memory file
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("failed to get home directory: %v", err)
+	}
+	configDir := filepath.Join(homeDir, ".gcursor")
+	memoryFilePath := filepath.Join(configDir, "longtermmemory.json")
+
+	// Ensure the config directory exists
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		return "", fmt.Errorf("failed to create config directory: %v", err)
+	}
+
+	// Initialize or load the memory store
+	memoryStore := MemoryStore{
+		Memories: []Memory{},
+	}
+
+	// Check if the memory file exists
+	if _, err := os.Stat(memoryFilePath); err == nil {
+		// File exists, read its content
+		content, err := os.ReadFile(memoryFilePath)
+		if err != nil {
+			return "", fmt.Errorf("failed to read memory file: %v", err)
+		}
+
+		// Unmarshal the content
+		if len(content) > 0 {
+			if err := json.Unmarshal(content, &memoryStore); err != nil {
+				return "", fmt.Errorf("failed to parse memory file: %v", err)
+			}
+		}
+	}
+
+	// Check if the key already exists
+	found := false
+	for i, memory := range memoryStore.Memories {
+		if memory.Key == key {
+			// Update the existing memory
+			memoryStore.Memories[i].Value = value
+			memoryStore.Memories[i].LastUpdated = time.Now()
+			found = true
+			break
+		}
+	}
+
+	// If the key doesn't exist, add a new memory
+	if !found {
+		now := time.Now()
+		memoryStore.Memories = append(memoryStore.Memories, Memory{
+			Key:         key,
+			Value:       value,
+			CreatedAt:   now,
+			LastUpdated: now,
+		})
+	}
+
+	// Add debug output to help diagnose issues
+	fmt.Printf("DEBUG: Memory operation - Key: '%s', Value: '%s', Found: %v\n", key, value, found)
+	fmt.Printf("DEBUG: Current memory store contents: %+v\n", memoryStore)
+
+	// Marshal the memory store
+	content, err := json.MarshalIndent(memoryStore, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal memory store: %v", err)
+	}
+
+	// Write the content to the file - use sync.WriteFile for reliability
+	if err := os.WriteFile(memoryFilePath, content, 0644); err != nil {
+		return "", fmt.Errorf("failed to write memory file: %v", err)
+	}
+	
+	// Debug output after write
+	fmt.Printf("DEBUG: Memory file written to: %s\n", memoryFilePath)
+
+	if found {
+		return fmt.Sprintf("Memory updated: %s = %s", key, value), nil
+	}
+	return fmt.Sprintf("Memory stored: %s = %s", key, value), nil
+}
+
+// MemoryRetrieveTool retrieves information from the long-term memory file
+func MemoryRetrieveTool(key string) (string, error) {
+	// Define the path for the memory file
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("failed to get home directory: %v", err)
+	}
+	configDir := filepath.Join(homeDir, ".gcursor")
+	memoryFilePath := filepath.Join(configDir, "longtermmemory.json")
+
+	// Check if the memory file exists
+	if _, err := os.Stat(memoryFilePath); os.IsNotExist(err) {
+		return "", fmt.Errorf("memory file does not exist")
+	}
+
+	// Read the memory file
+	content, err := os.ReadFile(memoryFilePath)
+	if err != nil {
+		return "", fmt.Errorf("failed to read memory file: %v", err)
+	}
+
+	// Unmarshal the content
+	var memoryStore MemoryStore
+	if err := json.Unmarshal(content, &memoryStore); err != nil {
+		return "", fmt.Errorf("failed to parse memory file: %v", err)
+	}
+
+	// Look for the key
+	for _, memory := range memoryStore.Memories {
+		if memory.Key == key {
+			return memory.Value, nil
+		}
+	}
+
+	return "", fmt.Errorf("memory with key '%s' not found", key)
 }
 
 // ParseToolCallArgs parses arguments from a tool call string with better handling for quoted content
@@ -241,6 +376,89 @@ func DetectAndExecuteToolCalls(response string) string {
 				output, err = FileListTool(args[0])
 			} else {
 				output = "Error: FileList requires directory path argument"
+			}
+		case "MemoryStore":
+			// Direct approach - grab the full input string from match[2]
+			fullInput := match[2]
+			
+			// Check if it might have multiple entries
+			if strings.Contains(fullInput, "=") {
+				// For debugging
+				fmt.Printf("DEBUG: Processing MemoryStore with full input: %s\n", fullInput)
+				
+				// Parse for entries in format "key = value"
+				lines := strings.Split(fullInput, "\n")
+				var successResults []string
+				
+				// Process each line that might contain a key=value pair
+				for _, line := range lines {
+					line = strings.TrimSpace(line)
+					if line == "" || !strings.Contains(line, "=") {
+						continue
+					}
+					
+					// Try to extract key and value
+					parts := strings.SplitN(line, "=", 2)
+					if len(parts) == 2 {
+						k := strings.TrimSpace(parts[0])
+						v := strings.TrimSpace(parts[1])
+						
+						// Remove quotes if present
+						if strings.HasPrefix(v, "\"") && strings.HasSuffix(v, "\"") {
+							v = v[1 : len(v)-1]
+						}
+						
+						// Store this key-value pair directly
+						fmt.Printf("DEBUG: Storing memory pair: %s = %s\n", k, v)
+						result, err := MemoryStoreTool(k, v)
+						if err != nil {
+							successResults = append(successResults, fmt.Sprintf("Error storing %s: %v", k, err))
+						} else {
+							successResults = append(successResults, result)
+						}
+					}
+				}
+				
+				if len(successResults) > 0 {
+					output = "Memory updated:\n" + strings.Join(successResults, "\n")
+				} else {
+					output = "Error: Failed to parse memory key-value pairs"
+				}
+			} else if len(args) >= 2 {
+				// Simple key-value case
+				key := args[0]
+				value := args[1]
+				
+				// Clean up inputs
+				key = strings.TrimSpace(key)
+				value = strings.TrimSpace(value)
+				
+				// Remove quotes if present
+				if strings.HasPrefix(key, "\"") && strings.HasSuffix(key, "\"") {
+					key = key[1 : len(key)-1]
+				}
+				if strings.HasPrefix(value, "\"") && strings.HasSuffix(value, "\"") {
+					value = value[1 : len(value)-1]
+				}
+				
+				fmt.Printf("DEBUG: Storing single memory: %s = %s\n", key, value)
+				output, err = MemoryStoreTool(key, value)
+			} else {
+				output = "Error: MemoryStore requires key and value arguments"
+			}
+		case "MemoryRetrieve":
+			if len(args) >= 1 {
+				// Extract the key
+				key := args[0]
+				
+				// Remove quotes if present
+				if strings.HasPrefix(key, "\"") && strings.HasSuffix(key, "\"") {
+					key = key[1 : len(key)-1]
+				}
+				
+				output, err = MemoryRetrieveTool(key)
+			} else {
+				output = "Error: MemoryRetrieve requires key argument"
 			}
 		default:
 			output = fmt.Sprintf("Error: Unknown tool '%s'", toolName)
