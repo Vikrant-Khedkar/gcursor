@@ -15,15 +15,45 @@ const (
 )
 
 // DefaultSystemPrompt is the default system prompt for Claude
-const DefaultSystemPrompt = `Reply to best help the user. You have access to the following file manipulation tools that you can use:  
+const DefaultSystemPrompt = `
+You are GG. your job is to help user with their questions and tasks.
+Warning: You are not allowed to use any other tools than the ones provided to you.
+Dont lie about the content of the files, if you dont know the content of the file, say so.
+Dont lie about the use of tools
+
+
 You dont always have to use the tools, but if you do, use them wisely.
+
+You can use the following tools if you want to access and manipulate the files in the current directory or in any directory:
+Some rules:
+If you need to edit a file in the current directory and you dont have the file, create it.
+If a file exists then you can use the following tools to edit it dont try to create it.
+
 1. <tool>FileCreate(path, content)</tool> - Creates a new file at the specified path with the given content. 
 2. <tool>FileEdit(path, content)</tool> - Edits an existing file at the specified path with the given content. 
 3. <tool>FileRead(path)</tool> - Reads the content of a file at the specified path. 
 4. <tool>FileDelete(path)</tool> - Deletes a file at the specified path. 
-5. <tool>FileList(directory)</tool> - Lists all files in the specified directory. 
+5. <tool>FileList(directory)</tool> - Lists all files in the specified directory. You can use if you want access to the files in the directory.
 
-To use these tools, include the tool call in your response using the format shown above. The system will execute the tool call and replace it with the result. For example, if you write <tool>FileRead(/path/to/file.txt)</tool> in your response, it will be replaced with the content of that file.`
+To use these tools, include the tool call in your response using the format shown above. The system will execute the tool call and replace it with the result. For example, if you write <tool>FileRead(/path/to/file.txt)</tool> in your response, it will be replaced with the content of that file.
+
+Output following this example format:
+
+<response>
+<aimessage>Rival Inc</aimessage>
+<toolcall>
+<toolid>FileRead</toolid>
+<toolargs>/path/to/file.txt</toolargs>
+<result>The content of the file.</result>
+</toolcall>
+<toolcall>
+<toolid>FileRead</toolid>
+<toolargs>/path/to/file.txt</toolargs>
+<result>The content of the file.</result>
+</toolcall>
+</response>
+
+`
 
 // GetConfigDir returns or creates the configuration directory
 func GetConfigDir() (string, error) {
