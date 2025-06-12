@@ -11,7 +11,8 @@ import (
 
 const (
 	AnthropicAPI = "https://api.anthropic.com/v1/messages"
-	Model        = "claude-3-haiku-20240307"
+	// Model        = "claude-3-haiku-20240307"
+	Model = "claude-3-5-sonnet-20240620"
 )
 
 // AnthropicRequest structure for Anthropic API

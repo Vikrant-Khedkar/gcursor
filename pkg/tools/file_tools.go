@@ -104,16 +104,45 @@ func FileListTool(dir string) (string, error) {
 	return result.String(), nil
 }
 
+func FileEditCodeTool(path string, content string, lineNumber int) (string, error) {
+	// Check if file exists
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return "", fmt.Errorf("file does not exist at %s", path)
+	}
+
+	// Read the file content
+	fileContent, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("failed to read file: %v", err)
+	}
+
+	// Split the content into lines
+	lines := strings.Split(string(fileContent), "\n")
+
+	// Insert the new content at the specified line number
+	lines = append(lines[:lineNumber-1], append([]string{content}, lines[lineNumber-1:]...)...)
+
+	// Join the lines back into a single string
+	newContent := strings.Join(lines, "\n")
+
+	// Write the new content to the file
+	if err := os.WriteFile(path, []byte(newContent), 0644); err != nil {
+		return "", fmt.Errorf("failed to write file: %v", err)
+	}
+
+	return fmt.Sprintf("File edited successfully at %s with new code at line %d", path, lineNumber), nil
+}
+
 // ParseToolCallArgs parses arguments from a tool call string with better handling for quoted content
 func ParseToolCallArgs(argString string) []string {
 	// This is a simplified parser for demonstration
 	var args []string
 	var currentArg strings.Builder
 	inQuotes := false
-	
+
 	for i := 0; i < len(argString); i++ {
 		char := argString[i]
-		
+
 		if char == '"' {
 			// Toggle quote state
 			inQuotes = !inQuotes
@@ -127,12 +156,12 @@ func ParseToolCallArgs(argString string) []string {
 			currentArg.WriteByte(char)
 		}
 	}
-	
+
 	// Add the last argument
 	if currentArg.Len() > 0 {
 		args = append(args, strings.TrimSpace(currentArg.String()))
 	}
-	
+
 	// Special handling for file operations - first comma separates path from content
 	if len(args) >= 1 && strings.Contains(argString, ",") {
 		// Split at first comma only
@@ -142,9 +171,33 @@ func ParseToolCallArgs(argString string) []string {
 			return []string{strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])}
 		}
 	}
-	
+
 	// Return parsed args
 	return args
+}
+
+// ExtractToolCallsAndResponses extracts tool calls and responses from Claude's output
+func ExtractToolCallsAndResponses(response string) (string, string, bool) {
+	// Define regex patterns for tool calls and tool results
+	toolCallPattern := regexp.MustCompile(`<tool>(\w+)\((([\s\S]*?))\)</tool>`)
+	toolResultPattern := regexp.MustCompile(`<tool_result>([\s\S]*?)</tool_result>`)
+
+	// Find all tool calls and results
+	toolCallMatches := toolCallPattern.FindAllString(response, -1)
+	toolResultMatches := toolResultPattern.FindAllString(response, -1)
+
+	// Check if any tool calls were found
+	if len(toolCallMatches) == 0 {
+		return "", "", false
+	}
+
+	// Join all tool calls into a single string
+	toolCalls := strings.Join(toolCallMatches, "\n")
+
+	// Join all tool results into a single string
+	toolResponses := strings.Join(toolResultMatches, "\n")
+
+	return toolCalls, toolResponses, true
 }
 
 // DetectAndExecuteToolCalls parses Claude's response for tool calls and executes them
@@ -175,12 +228,12 @@ func DetectAndExecuteToolCalls(response string) string {
 				// Extract the exact file path and content from args
 				filePath := args[0]
 				fileContent := args[1]
-				
+
 				// For quoted paths, remove the quotes
 				if strings.HasPrefix(filePath, "\"") && strings.HasSuffix(filePath, "\"") {
 					filePath = filePath[1 : len(filePath)-1]
 				}
-				
+
 				output, err = FileCreateTool(filePath, fileContent)
 			} else {
 				output = "Error: FileCreate requires path and content arguments"
@@ -190,12 +243,12 @@ func DetectAndExecuteToolCalls(response string) string {
 				// Extract the exact file path and content from args
 				filePath := args[0]
 				fileContent := args[1]
-				
+
 				// For quoted paths, remove the quotes
 				if strings.HasPrefix(filePath, "\"") && strings.HasSuffix(filePath, "\"") {
 					filePath = filePath[1 : len(filePath)-1]
 				}
-				
+
 				output, err = FileEditTool(filePath, fileContent)
 			} else {
 				output = "Error: FileEdit requires path and content arguments"
