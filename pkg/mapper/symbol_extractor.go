@@ -59,8 +59,8 @@ var (
 		".hxx": {cpp.GetLanguage(), "cpp", "cpp"},
 	}
 
-	// Caches for parsers and queries to avoid redundant work.
-	parsers = make(map[*sitter.Language]*sitter.Parser)
+	// Caches for queries to avoid redundant work.
+	// Parsers are NOT cached because they are stateful and not safe for concurrent use.
 	queries = make(map[string]*sitter.Query)
 	cacheMu sync.RWMutex
 )
@@ -73,16 +73,12 @@ func IsSupported(ext string) bool {
 	return ok
 }
 
+// getParser creates a new parser for a given language.
+// It is important to create a new parser for each concurrent task,
+// as parsers are not safe for concurrent use.
 func getParser(lang *sitter.Language) *sitter.Parser {
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-
-	parser, ok := parsers[lang]
-	if !ok {
-		parser = sitter.NewParser()
-		parser.SetLanguage(lang)
-		parsers[lang] = parser
-	}
+	parser := sitter.NewParser()
+	parser.SetLanguage(lang)
 	return parser
 }
 

@@ -38,13 +38,22 @@ func TestRepoMapper_GetRepoMap(t *testing.T) {
 	assert.False(t, foundReadme, "README.md should not be in the file tree")
 
 	// Check for extracted symbols
-	mainGoSymbols := repoMap.Symbols[filepath.Join("main.go")]
-	assert.Len(t, mainGoSymbols, 1)
-	assert.Equal(t, "main", mainGoSymbols[0].Name)
-	assert.Equal(t, "function", mainGoSymbols[0].Type)
+	mainGoSymbols, mainGoOk := repoMap.Symbols[filepath.Join("main.go")]
+	assert.True(t, mainGoOk, "main.go should be in symbol map")
+	if !assert.Len(t, mainGoSymbols, 1, "Should find one symbol in main.go") {
+		// Log symbols for debugging if assertion fails
+		t.Logf("Found symbols in main.go: %+v", mainGoSymbols)
+	} else {
+		assert.Equal(t, "main", mainGoSymbols[0].Name)
+		assert.Equal(t, "function", mainGoSymbols[0].Type)
+	}
 
-	internalGoSymbols := repoMap.Symbols[filepath.Join("internal", "utils.go")]
-	assert.Len(t, internalGoSymbols, 1)
-	assert.Equal(t, "UtilFunc", internalGoSymbols[0].Name)
-	assert.Equal(t, "function", internalGoSymbols[0].Type)
+	internalGoSymbols, internalGoOk := repoMap.Symbols[filepath.Join("internal", "utils.go")]
+	assert.True(t, internalGoOk, "internal/utils.go should be in symbol map")
+	if !assert.Len(t, internalGoSymbols, 1, "Should find one symbol in utils.go") {
+		t.Logf("Found symbols in utils.go: %+v", internalGoSymbols)
+	} else {
+		assert.Equal(t, "UtilFunc", internalGoSymbols[0].Name)
+		assert.Equal(t, "function", internalGoSymbols[0].Type)
+	}
 } 
