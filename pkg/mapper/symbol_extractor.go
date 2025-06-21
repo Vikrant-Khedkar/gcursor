@@ -4,17 +4,11 @@ import (
 	"context"
 	"embed"
 	"fmt"
-	"io/fs"
-	"log"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	sitter "github.com/smacker/go-tree-sitter"
-	"github.com/smacker/go-tree-sitter/c"
-	"github.com/smacker/go-tree-sitter/cpp"
 	"github.com/smacker/go-tree-sitter/golang"
-	"github.com/smacker/go-tree-sitter/java"
 	"github.com/smacker/go-tree-sitter/javascript"
 	"github.com/smacker/go-tree-sitter/python"
 	"github.com/smacker/go-tree-sitter/ruby"
@@ -23,142 +17,97 @@ import (
 )
 
 //go:embed queries/*
-var queryFS embed.FS
+var queries embed.FS
 
 // SymbolInfo contains information about a single extracted symbol.
 type SymbolInfo struct {
 	Name      string `json:"name"`
 	Type      string `json:"type"`
-	Subtype   string `json:"subtype,omitempty"`
 	StartLine uint32 `json:"start_line"`
 	EndLine   uint32 `json:"end_line"`
 	Code      string `json:"code"`
 	File      string `json:"file"`
 }
 
-var (
-	// languageConfig maps file extensions to their tree-sitter language and query directory.
-	languageConfig = map[string]struct {
-		lang       *sitter.Language
-		queryDir   string
-		langString string
-	}{
-		".py":  {python.GetLanguage(), "python", "python"},
-		".js":  {javascript.GetLanguage(), "javascript", "javascript"},
-		".go":  {golang.GetLanguage(), "go", "go"},
-		".rs":  {rust.GetLanguage(), "rust", "rust"},
-		".ts":  {typescript.GetLanguage(), "typescript", "typescript"},
-		".tsx": {typescript.GetLanguage(), "tsx", "tsx"}, // tsx uses typescript parser and queries
-		".c":   {c.GetLanguage(), "c", "c"},
-		".rb":  {ruby.GetLanguage(), "ruby", "ruby"},
-		".java":{java.GetLanguage(), "java", "java"},
-		".cpp": {cpp.GetLanguage(), "cpp", "cpp"},
-		".cc":  {cpp.GetLanguage(), "cpp", "cpp"},
-		".cxx": {cpp.GetLanguage(), "cpp", "cpp"},
-		".hpp": {cpp.GetLanguage(), "cpp", "cpp"},
-		".hxx": {cpp.GetLanguage(), "cpp", "cpp"},
-	}
-
-	// Caches for queries to avoid redundant work.
-	// Parsers are NOT cached because they are stateful and not safe for concurrent use.
-	queries = make(map[string]*sitter.Query)
-	cacheMu sync.RWMutex
-)
-
-// IsSupported returns true if the file extension is supported for symbol extraction.
-func IsSupported(ext string) bool {
-	cacheMu.RLock()
-	defer cacheMu.RUnlock()
-	_, ok := languageConfig[ext]
-	return ok
+var langMap = map[string]*sitter.Language{
+	".go":   golang.GetLanguage(),
+	".py":   python.GetLanguage(),
+	".js":   javascript.GetLanguage(),
+	".ts":   typescript.GetLanguage(),
+	".jsx":  javascript.GetLanguage(),
+	".tsx":  typescript.GetLanguage(),
+	".rb":   ruby.GetLanguage(),
+	".rs":   rust.GetLanguage(),
+	".java": nil, // Placeholder for future support
+	".c":    nil, // Placeholder for future support
+	".cpp":  nil, // Placeholder for future support
+	".h":    nil, // Placeholder for future support
 }
 
-// getParser creates a new parser for a given language.
-// It is important to create a new parser for each concurrent task,
-// as parsers are not safe for concurrent use.
-func getParser(lang *sitter.Language) *sitter.Parser {
+// IsSupported checks if a file extension is supported for symbol extraction.
+func IsSupported(ext string) bool {
+	lang, ok := langMap[ext]
+	return ok && lang != nil
+}
+
+// ExtractSymbols parses code and extracts symbols based on tree-sitter queries.
+func ExtractSymbols(fileExt string, content []byte) ([]SymbolInfo, error) {
+	lang, supported := langMap[fileExt]
+	if !supported {
+		return nil, fmt.Errorf("unsupported file type: %s", fileExt)
+	}
+
+	queryFile := getLanguageQueryFile(lang)
+	if queryFile == "" {
+		return nil, fmt.Errorf("no query file found for language: %s", lang)
+	}
+
+	queryBytes, err := queries.ReadFile(queryFile)
+	if err != nil {
+		return nil, fmt.Errorf("could not read embedded query file %s: %w", queryFile, err)
+	}
+
 	parser := sitter.NewParser()
 	parser.SetLanguage(lang)
-	return parser
-}
+	defer parser.Close()
 
-func getQuery(ext string) (*sitter.Query, error) {
-	cacheMu.RLock()
-	config, ok := languageConfig[ext]
-	if !ok {
-		cacheMu.RUnlock()
-		return nil, fmt.Errorf("unsupported extension: %s", ext)
-	}
-
-	query, ok := queries[ext]
-	if ok {
-		cacheMu.RUnlock()
-		return query, nil
-	}
-	cacheMu.RUnlock() // Allow concurrent query loading
-
-	// Lock for writing to the cache
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	// Double check if another goroutine loaded it while we were waiting for the lock
-	query, ok = queries[ext]
-	if ok {
-		return query, nil
-	}
-
-	queryPath := filepath.Join("queries", config.queryDir)
-	dirEntries, err := fs.ReadDir(queryFS, queryPath)
-	if err != nil {
-		return nil, fmt.Errorf("could not read query directory for %s: %w", config.langString, err)
-	}
-
-	var queryContent []byte
-	for _, entry := range dirEntries {
-		if strings.HasSuffix(entry.Name(), ".scm") {
-			content, err := fs.ReadFile(queryFS, filepath.Join(queryPath, entry.Name()))
-			if err != nil {
-				log.Printf("Warning: could not read query file %s: %v", entry.Name(), err)
-				continue
-			}
-			if len(queryContent) > 0 {
-				queryContent = append(queryContent, '\n')
-			}
-			queryContent = append(queryContent, content...)
-		}
-	}
-
-	if len(queryContent) == 0 {
-		return nil, fmt.Errorf("no query files found for %s", config.langString)
-	}
-
-	newQuery, err := sitter.NewQuery(queryContent, config.lang)
-	if err != nil {
-		return nil, fmt.Errorf("could not compile query for %s: %w", config.langString, err)
-	}
-
-	queries[ext] = newQuery
-	return newQuery, nil
-}
-
-// ExtractSymbols extracts all symbols from a given source code file.
-func ExtractSymbols(ext string, sourceCode []byte) ([]SymbolInfo, error) {
-	config, ok := languageConfig[ext]
-	if !ok {
-		return nil, fmt.Errorf("unsupported language extension: %s", ext)
-	}
-
-	parser := getParser(config.lang)
-	tree, err := parser.ParseCtx(context.Background(), nil, sourceCode)
-	if err != nil {
-		return nil, fmt.Errorf("could not parse source code: %w", err)
-	}
-	defer tree.Close()
-
-	query, err := getQuery(ext)
+	tree, err := parser.ParseCtx(context.Background(), nil, content)
 	if err != nil {
 		return nil, err
 	}
+	defer tree.Close()
 
+	query, err := sitter.NewQuery(queryBytes, lang)
+	if err != nil {
+		return nil, fmt.Errorf("query compilation error: %w", err)
+	}
+	defer query.Close()
+
+	return executeQuery(tree, content, query), nil
+}
+
+func getLanguageQueryFile(lang *sitter.Language) string {
+	var queryFileName string
+	switch lang {
+	case golang.GetLanguage():
+		queryFileName = "go/tags.scm"
+	case python.GetLanguage():
+		queryFileName = "python/tags.scm"
+	case javascript.GetLanguage():
+		queryFileName = "javascript/tags.scm"
+	case typescript.GetLanguage():
+		queryFileName = "typescript/tags.scm"
+	case ruby.GetLanguage():
+		queryFileName = "ruby/tags.scm"
+	case rust.GetLanguage():
+		queryFileName = "rust/tags.scm"
+	default:
+		return ""
+	}
+	return filepath.Join("queries", queryFileName)
+}
+
+func executeQuery(tree *sitter.Tree, content []byte, query *sitter.Query) []SymbolInfo {
 	qc := sitter.NewQueryCursor()
 	qc.Exec(query, tree.RootNode())
 	defer qc.Close()
@@ -169,7 +118,7 @@ func ExtractSymbols(ext string, sourceCode []byte) ([]SymbolInfo, error) {
 		if !ok {
 			break
 		}
-		match = qc.FilterPredicates(match, sourceCode)
+		match = qc.FilterPredicates(match, content)
 		if len(match.Captures) == 0 {
 			continue
 		}
@@ -196,13 +145,13 @@ func ExtractSymbols(ext string, sourceCode []byte) ([]SymbolInfo, error) {
 		}
 
 		symbols = append(symbols, SymbolInfo{
-			Name:      nameNode.Content(sourceCode),
+			Name:      nameNode.Content(content),
 			Type:      definitionType,
 			StartLine: bodyNode.StartPoint().Row + 1,
 			EndLine:   bodyNode.EndPoint().Row + 1,
-			Code:      bodyNode.Content(sourceCode),
+			Code:      bodyNode.Content(content),
 		})
 	}
 
-	return symbols, nil
-} 
+	return symbols
+}
