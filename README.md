@@ -102,6 +102,31 @@ gcursor search "NewRepoMapper" -s=false -B 1 -A 1
 ```
 The output will be a JSON array of all matches.
 
+## Context Extraction
+
+A key feature for providing an AI with relevant information is the ability to extract precise context. The `context` command provides several ways to do this.
+
+### Extracting Context Around a Line (`around`)
+This is one of the most powerful features for AI interaction. Given a file and a line number, it will find the smallest function, method, or class that encloses that line and return it.
+
+To get the function surrounding line 40 of `code_searcher.go`:
+```sh
+gcursor context around pkg/search/code_searcher.go:40
+```
+This is invaluable for asking the AI to "refactor this function" or "explain what this method does."
+
+### Listing All Symbols in a File (`symbols`)
+To get a JSON list of all extractable symbols from a file:
+```sh
+gcursor context symbols cmd/gcursor/commands.go
+```
+
+### Chunking a File by Lines (`lines`)
+For a simple, non-semantic chunking of a file:
+```sh
+gcursor context lines README.md --max-lines 40
+```
+
 ## Repository Mapping
 
 The `map` command is a powerful feature that scans your codebase and extracts a map of all its symbols (functions, types, variables, etc.). This provides deep context to the AI, enabling more sophisticated code analysis and generation.
@@ -152,12 +177,12 @@ This functionality is the foundation for turning GCursor from a simple chatbot i
 
 ## Testing
 
-This project includes a suite of automated tests to ensure the core functionality is working correctly. The tests for the `mapper` and `search` packages verify that:
+This project includes a suite of automated tests to ensure the core functionality is working correctly. The tests for the `mapper`, `search`, and `context` packages verify that:
 - The symbol extractor correctly parses Go code.
 - The code searcher finds matches with correct context and file filtering.
+- The context extractor correctly identifies the scope around a line.
 - The repository scanner correctly walks the file tree.
 - `.gitignore` rules are respected by all features.
-- The symbol map is built accurately.
 
 ### Running the Tests
 

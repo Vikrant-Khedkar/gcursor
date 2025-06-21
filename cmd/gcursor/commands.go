@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/vikrant/gcursor/pkg/api"
 	"github.com/vikrant/gcursor/pkg/config"
+	"github.com/vikrant/gcursor/pkg/context"
 	"github.com/vikrant/gcursor/pkg/tools"
 	"github.com/vikrant/gcursor/pkg/utils"
 	"github.com/vikrant/gcursor/pkg/mapper"
@@ -261,6 +263,85 @@ func SetupCommands() *cobra.Command {
 	searchCmd.Flags().BoolVar(&searchOpts.UseGitignore, "no-gitignore", true, "Set to false to disable using .gitignore.")
 	searchCmd.Flags().StringVarP(&filePattern, "files", "f", "**/*", "File pattern to search in (e.g., '**/*.go', 'internal/*').")
 
+	// Context command
+	contextCmd := &cobra.Command{
+		Use:   "context",
+		Short: "Extract contextual information from code",
+		Long:  `Provides tools for chunking files and extracting the context around a specific line number.`,
+	}
+
+	// context lines
+	var maxLines int
+	linesCmd := &cobra.Command{
+		Use:   "lines [file]",
+		Short: "Chunk a file by a max number of lines",
+		Args:  cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			extractor := context.NewContextExtractor(".")
+			chunks, err := extractor.ChunkFileByLines(args[0], maxLines)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+				os.Exit(1)
+			}
+			for i, chunk := range chunks {
+				fmt.Printf("--- Chunk %d ---\n", i+1)
+				fmt.Println(chunk)
+			}
+		},
+	}
+	linesCmd.Flags().IntVar(&maxLines, "max-lines", 50, "Maximum number of lines per chunk.")
+	contextCmd.AddCommand(linesCmd)
+
+	// context symbols
+	symbolsCmd := &cobra.Command{
+		Use:   "symbols [file]",
+		Short: "Chunk a file by its top-level symbols",
+		Args:  cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			extractor := context.NewContextExtractor(".")
+			symbols, err := extractor.ChunkFileBySymbols(args[0])
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+				os.Exit(1)
+			}
+			jsonOutput, _ := json.MarshalIndent(symbols, "", "  ")
+			fmt.Println(string(jsonOutput))
+		},
+	}
+	contextCmd.AddCommand(symbolsCmd)
+
+	// context around
+	aroundCmd := &cobra.Command{
+		Use:   "around [file:line]",
+		Short: "Extract the context (function, class) around a line",
+		Args:  cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			parts := strings.Split(args[0], ":")
+			if len(parts) != 2 {
+				fmt.Fprintf(os.Stderr, "Error: argument must be in the format file:line\n")
+				os.Exit(1)
+			}
+			line, err := strconv.Atoi(parts[1])
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error: invalid line number: %v\n", err)
+				os.Exit(1)
+			}
+			extractor := context.NewContextExtractor(".")
+			result, err := extractor.ExtractContextAroundLine(parts[0], line)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+				os.Exit(1)
+			}
+			if result == nil {
+				fmt.Println("Could not find context for the specified line.")
+				return
+			}
+			jsonOutput, _ := json.MarshalIndent(result, "", "  ")
+			fmt.Println(string(jsonOutput))
+		},
+	}
+	contextCmd.AddCommand(aroundCmd)
+
 	// Add all commands to root
 	rootCmd.AddCommand(startCmd)
 	rootCmd.AddCommand(setAPIKeyCmd)
@@ -269,6 +350,7 @@ func SetupCommands() *cobra.Command {
 	rootCmd.AddCommand(installCmd)
 	rootCmd.AddCommand(mapCmd)
 	rootCmd.AddCommand(searchCmd)
+	rootCmd.AddCommand(contextCmd)
 
 	return rootCmd
 }
