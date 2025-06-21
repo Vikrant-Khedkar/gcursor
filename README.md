@@ -116,4 +116,31 @@ This will output a JSON object containing two main keys:
 }
 ```
 
-This functionality is the foundation for turning GCursor from a simple chatbot into a true, context-aware AI coding assistant. 
+This functionality is the foundation for turning GCursor from a simple chatbot into a true, context-aware AI coding assistant.
+
+## Testing
+
+This project includes a suite of automated tests to ensure the core functionality is working correctly. The tests for the `mapper` package verify that:
+- The symbol extractor correctly parses Go code and identifies symbols.
+- The repository scanner correctly walks the file tree.
+- `.gitignore` rules are respected, and specified files are ignored.
+- The symbol map is built accurately.
+
+### Running the Tests
+
+First, ensure you have the testing dependencies installed. The `go.mod` file should handle this, but you can run `go mod tidy` to be sure.
+
+Then, you can run all the tests for the project using the following command:
+```sh
+go test ./...
+```
+
+To run the tests for only the `mapper` package, use:
+```sh
+go test ./pkg/mapper/...
+```
+
+You should see output indicating that the tests have passed.
+```
+ok      github.com/vikrant/gcursor/pkg/mapper   1.104s
+``` 
