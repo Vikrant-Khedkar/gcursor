@@ -70,6 +70,38 @@ gcursor start
 ```
 You can now use `gg <prompt>` within the session. Type `exit` to end the session.
 
+## Code Search
+
+The `search` command allows you to perform fast text and regular expression searches across your repository. It respects `.gitignore` and provides options for controlling the search.
+
+### How to Run a Search
+
+To search for a simple text pattern:
+```sh
+gcursor search "myFunction"
+```
+
+### Search Options
+
+You can customize the search with the following flags:
+
+- `--files` or `-f`: Specify a file pattern to search within. (Default: `*`)
+  ```sh
+  gcursor search "import" --files "*.go"
+  ```
+- `--case-sensitive=false` or `-s=false`: Perform a case-insensitive search.
+- `--before <num>` or `-B <num>`: Show `<num>` lines of context before each match.
+- `--after <num>` or `-A <num>`: Show `<num>` lines of context after each match.
+- `--no-gitignore=false`: Search all files, ignoring the `.gitignore` file.
+
+### Example with Options
+
+Search for "NewRepoMapper" in any file, ignoring case, and show 1 line of context before and after:
+```sh
+gcursor search "NewRepoMapper" -s=false -B 1 -A 1
+```
+The output will be a JSON array of all matches.
+
 ## Repository Mapping
 
 The `map` command is a powerful feature that scans your codebase and extracts a map of all its symbols (functions, types, variables, etc.). This provides deep context to the AI, enabling more sophisticated code analysis and generation.
@@ -120,10 +152,11 @@ This functionality is the foundation for turning GCursor from a simple chatbot i
 
 ## Testing
 
-This project includes a suite of automated tests to ensure the core functionality is working correctly. The tests for the `mapper` package verify that:
-- The symbol extractor correctly parses Go code and identifies symbols.
+This project includes a suite of automated tests to ensure the core functionality is working correctly. The tests for the `mapper` and `search` packages verify that:
+- The symbol extractor correctly parses Go code.
+- The code searcher finds matches with correct context and file filtering.
 - The repository scanner correctly walks the file tree.
-- `.gitignore` rules are respected, and specified files are ignored.
+- `.gitignore` rules are respected by all features.
 - The symbol map is built accurately.
 
 ### Running the Tests

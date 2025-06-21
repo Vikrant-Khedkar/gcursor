@@ -15,6 +15,7 @@ import (
 	"github.com/vikrant/gcursor/pkg/tools"
 	"github.com/vikrant/gcursor/pkg/utils"
 	"github.com/vikrant/gcursor/pkg/mapper"
+	"github.com/vikrant/gcursor/pkg/search"
 )
 
 // SetupCommands initializes all commands for the application
@@ -209,6 +210,57 @@ func SetupCommands() *cobra.Command {
 		},
 	}
 
+	// Search command
+	var searchOpts search.SearchOptions
+	var filePattern string
+	searchCmd := &cobra.Command{
+		Use:   "search [query]",
+		Short: "Search for text in the repository",
+		Long:  `Performs a text or regex search across files in the repository.`,
+		Args:  cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			repoPath := "."
+			query := args[0]
+
+			absPath, err := filepath.Abs(repoPath)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error getting absolute path: %v\n", err)
+				os.Exit(1)
+			}
+
+			codeSearcher, err := search.NewCodeSearcher(absPath)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error creating code searcher: %v\n", err)
+				os.Exit(1)
+			}
+
+			matches, err := codeSearcher.Search(query, filePattern, &searchOpts)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error during search: %v\n", err)
+				os.Exit(1)
+			}
+
+			if len(matches) == 0 {
+				fmt.Println("No matches found.")
+				return
+			}
+
+			jsonOutput, err := json.MarshalIndent(matches, "", "  ")
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error marshalling results to JSON: %v\n", err)
+				os.Exit(1)
+			}
+
+			fmt.Println(string(jsonOutput))
+		},
+	}
+
+	searchCmd.Flags().BoolVarP(&searchOpts.CaseSensitive, "case-sensitive", "s", true, "Perform a case-sensitive search.")
+	searchCmd.Flags().IntVarP(&searchOpts.ContextLinesBefore, "before", "B", 0, "Lines of context to show before each match.")
+	searchCmd.Flags().IntVarP(&searchOpts.ContextLinesAfter, "after", "A", 0, "Lines of context to show after each match.")
+	searchCmd.Flags().BoolVar(&searchOpts.UseGitignore, "no-gitignore", true, "Set to false to disable using .gitignore.")
+	searchCmd.Flags().StringVarP(&filePattern, "files", "f", "**/*", "File pattern to search in (e.g., '**/*.go', 'internal/*').")
+
 	// Add all commands to root
 	rootCmd.AddCommand(startCmd)
 	rootCmd.AddCommand(setAPIKeyCmd)
@@ -216,6 +268,7 @@ func SetupCommands() *cobra.Command {
 	rootCmd.AddCommand(ggCmd)
 	rootCmd.AddCommand(installCmd)
 	rootCmd.AddCommand(mapCmd)
+	rootCmd.AddCommand(searchCmd)
 
 	return rootCmd
 }
