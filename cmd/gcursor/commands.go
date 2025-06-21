@@ -357,27 +357,22 @@ func SetupCommands() *cobra.Command {
 
 // handlePrompt processes a user prompt and sends it to Claude
 func handlePrompt(prompt string, apiKey string) {
-	// Get system prompt
 	systemPrompt, err := config.GetSystemPrompt()
 	if err != nil || systemPrompt == "" {
 		systemPrompt = config.DefaultSystemPrompt
 	}
 
-	// Send prompt to Claude
 	response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt)
 	if err != nil {
-		fmt.Printf("Error: %s\n", err)
+		fmt.Printf("Error sending prompt to Claude: %s\n", err)
 		return
 	}
 
-	// Process the response for tool calls
 	processedResponse := tools.DetectAndExecuteToolCalls(response)
 
-	// Print Claude's response
 	fmt.Println()
 	fmt.Println("🤖 Claude:")
 	fmt.Println(processedResponse)
-	fmt.Println()
 	fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n",
 		usage.InputTokens,
 		usage.OutputTokens)

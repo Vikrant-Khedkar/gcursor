@@ -6,7 +6,6 @@ GCursor is a powerful command-line tool that brings the intelligence of Anthropi
 
 - **Direct Command-Line Interaction**: Get instant help by passing a prompt directly to `gcursor`.
 - **Global `gg` Alias**: Use the short and convenient `gg` command from anywhere in your terminal.
-- **Interactive Sessions**: Start a persistent session for conversations with your AI assistant.
 - **Customizable System Prompts**: Tailor the AI's personality, instructions, and context to fit your needs.
 - **Code-Aware Context with Repository Mapping**: GCursor can scan your entire codebase to understand its structure and symbols, providing the AI with deep context for more accurate and intelligent responses.
 
@@ -49,8 +48,6 @@ System prompt saved successfully!
 
 ## Usage
 
-### One-Off Prompts
-
 For quick questions or commands, you can pass a prompt directly to `gcursor` or `gg`.
 
 ```sh
@@ -60,15 +57,6 @@ or
 ```sh
 gg "explain this regex: ^[a-zA-Z0-9_-]{3,16}$"
 ```
-
-### Interactive Session
-
-For a more conversational experience, start an interactive session.
-
-```sh
-gcursor start
-```
-You can now use `gg <prompt>` within the session. Type `exit` to end the session.
 
 ## Code Search
 
@@ -85,7 +73,7 @@ gcursor search "myFunction"
 
 You can customize the search with the following flags:
 
-- `--files` or `-f`: Specify a file pattern to search within. (Default: `*`)
+- `--files` or `-f`: Specify a file pattern to search within. (Default: `**/*`)
   ```sh
   gcursor search "import" --files "*.go"
   ```
@@ -154,8 +142,7 @@ This will output a JSON object containing two main keys:
       "name": "cmd",
       "is_dir": true,
       "size": 0
-    },
-    // ... more files and directories
+    }
   ],
   "symbols": {
     "cmd/gcursor/main.go": [
@@ -167,33 +154,50 @@ This will output a JSON object containing two main keys:
         "code": "func main() {\n\tSetupCommands().Execute()\n}",
         "file": "cmd/gcursor/main.go"
       }
-      // ... more symbols
     ]
   }
 }
 ```
-
 This functionality is the foundation for turning GCursor from a simple chatbot into a true, context-aware AI coding assistant.
 
-## Testing
+## Developer Testing
 
-This project includes a suite of automated tests to ensure the core functionality is working correctly. The tests for the `mapper`, `search`, and `context` packages verify that:
-- The symbol extractor correctly parses Go code.
-- The code searcher finds matches with correct context and file filtering.
-- The context extractor correctly identifies the scope around a line.
-- The repository scanner correctly walks the file tree.
-- `.gitignore` rules are respected by all features.
+This project includes a suite of automated tests to ensure core functionality is working correctly.
 
-### Running the Tests
+### Beautiful Test Summary
 
-First, ensure you have the testing dependencies installed. The `go.mod` file should handle this, but you can run `go mod tidy` to be sure.
+For a clean, table-formatted summary of all test results, use the dedicated test runner. This is the recommended way to run tests during development.
 
-Then, you can run all the tests for the project using the following command:
+```sh
+go run cmd/test-runner/main.go
+```
+
+This will output the detailed test logs, followed by a summary table:
+```
+---
+Test Summary:
+
+Package                                      Status    Time
+-------                                      ------    ----
+github.com/vikrant/gcursor/cmd/gcursor       ⏭️ Skip   0.00s
+github.com/vikrant/gcursor/cmd/test-runner   ⏭️ Skip   0.00s
+github.com/vikrant/gcursor/pkg/api           ⏭️ Skip   0.00s
+github.com/vikrant/gcursor/pkg/config        ⏭️ Skip   0.00s
+github.com/vikrant/gcursor/pkg/context       ✅ Pass    0.51s
+github.com/vikrant/gcursor/pkg/mapper        ✅ Pass    0.99s
+github.com/vikrant/gcursor/pkg/search        ✅ Pass    1.33s
+```
+
+### Standard Go Tests
+
+You can also run tests using the standard Go toolchain. This is useful for CI environments or for running tests on a specific package.
+
+To run all tests for the project:
 ```sh
 go test ./...
 ```
 
-To run the tests for only the `mapper` package, use:
+To run the tests for only the `mapper` package:
 ```sh
 go test ./pkg/mapper/...
 ```
