@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -130,7 +131,7 @@ func SetupCommands() *cobra.Command {
 
 			systemPrompt := strings.TrimSpace(promptBuilder.String())
 			if systemPrompt == "" {
-				systemPrompt = config.DefaultSystemPrompt
+				systemPrompt = config.PlannerSystemPrompt
 				fmt.Println("Using default system prompt.")
 			}
 
@@ -357,25 +358,69 @@ func SetupCommands() *cobra.Command {
 
 // handlePrompt processes a user prompt and sends it to Claude
 func handlePrompt(prompt string, apiKey string) {
-	systemPrompt, err := config.GetSystemPrompt()
-	if err != nil || systemPrompt == "" {
-		systemPrompt = config.DefaultSystemPrompt
+	// --- Planner Step ---
+	fmt.Println("🤔 Thinking and planning...")
+	plannerMessages := []api.Message{
+		{Role: "user", Content: prompt},
 	}
-
-	response, usage, err := api.SendPromptToClaude(prompt, apiKey, systemPrompt)
+	plan, _, err := api.SendMessagesToClaude(plannerMessages, apiKey, config.PlannerSystemPrompt)
 	if err != nil {
-		fmt.Printf("Error sending prompt to Claude: %s\n", err)
-		return
+		fmt.Printf("Error getting plan from Claude: %s\n", err)
+		os.Exit(1)
 	}
 
-	processedResponse := tools.DetectAndExecuteToolCalls(response)
+	// --- Executor Step ---
+	messages := []api.Message{
+		{Role: "user", Content: prompt},
+		{Role: "assistant", Content: plan},
+	}
 
-	fmt.Println()
-	fmt.Println("🤖 Claude:")
-	fmt.Println(processedResponse)
-	fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n",
-		usage.InputTokens,
-		usage.OutputTokens)
+	const maxTurns = 10 // Increased for more complex plans
+	for i := 0; i < maxTurns; i++ {
+		// Get next step from Executor
+		response, usage, err := api.SendMessagesToClaude(messages, apiKey, config.ExecutorSystemPrompt)
+		if err != nil {
+			fmt.Printf("Error: %s\n", err)
+			os.Exit(1)
+		}
+
+		toolName := tools.ExtractToolName(response)
+		if toolName != "" {
+			fmt.Printf("🏃 Running %s", toolName)
+			for i := 0; i < 3; i++ {
+				time.Sleep(150 * time.Millisecond)
+				fmt.Print(".")
+			}
+			fmt.Println()
+		} else {
+			fmt.Println("🤔 Thinking...")
+		}
+
+		// Add assistant's response (the tool call) to messages
+		messages = append(messages, api.Message{Role: "assistant", Content: response})
+
+		// If response contains <stop>, we are done
+		if strings.Contains(response, "<stop>") {
+			fmt.Println("🤖 Claude:")
+			fmt.Println(strings.Replace(response, "<stop>", "", -1))
+			fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n", usage.InputTokens, usage.OutputTokens)
+			return
+		}
+
+		// Process the response for tool calls
+		toolResult := tools.DetectAndExecuteToolCalls(response)
+
+		// Add tool result to messages
+		messages = append(messages, api.Message{Role: "user", Content: toolResult})
+
+		// If no tool was called, we are done (or something went wrong)
+		if toolResult == response {
+			fmt.Println("🤖 Claude:")
+			fmt.Println(response)
+			fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n", usage.InputTokens, usage.OutputTokens)
+			return
+		}
+	}
 }
 
 func Execute() {

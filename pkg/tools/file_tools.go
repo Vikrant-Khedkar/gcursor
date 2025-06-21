@@ -133,18 +133,12 @@ func ParseToolCallArgs(argString string) []string {
 	if currentArg.Len() > 0 {
 		args = append(args, strings.TrimSpace(currentArg.String()))
 	}
-	
-	// Special handling for file operations - first comma separates path from content
-	if len(args) >= 1 && strings.Contains(argString, ",") {
-		// Split at first comma only
-		parts := strings.SplitN(argString, ",", 2)
-		if len(parts) == 2 {
-			// For file content, keep everything after first comma as-is
-			return []string{strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])}
-		}
-	}
-	
+
 	// Return parsed args
+	// Clean up quotes from all arguments
+	for i, arg := range args {
+		args[i] = strings.Trim(arg, `"'`)
+	}
 	return args
 }
 
@@ -248,7 +242,7 @@ func DetectAndExecuteToolCalls(response string) string {
 		}
 
 		// Process each tool call
-		result := response
+		replacements := make(map[string]string)
 		for _, match := range matches {
 			toolName := match[1]
 			args := ParseToolCallArgs(match[2])
@@ -259,14 +253,12 @@ func DetectAndExecuteToolCalls(response string) string {
 				output = fmt.Sprintf("Error executing %s: %v", toolName, err)
 			}
 
-			// Replace the tool call with the result in the structured format
-			toolCallPattern := regexp.MustCompile(`<toolcall>[\s\S]*?<toolid>` + toolName + `</toolid>[\s\S]*?<toolargs>.*?</toolargs>[\s\S]*?</toolcall>`)
-			replacement := fmt.Sprintf(`<toolcall>
-<toolid>%s</toolid>
-<toolargs>%s</toolargs>
-<result>%s</result>
-</toolcall>`, toolName, match[2], output)
-			result = toolCallPattern.ReplaceAllString(result, replacement)
+			replacements[match[0]] = fmt.Sprintf("<tool_result>%s</tool_result>", output)
+		}
+
+		result := response
+		for original, replacement := range replacements {
+			result = strings.Replace(result, original, replacement, -1)
 		}
 
 		return result
@@ -280,7 +272,7 @@ func DetectAndExecuteToolCalls(response string) string {
 	}
 
 	// Process each tool call
-	result := response
+	replacements := make(map[string]string)
 	for _, match := range matches {
 		toolName := match[1]
 		args := ParseToolCallArgs(match[2])
@@ -291,9 +283,23 @@ func DetectAndExecuteToolCalls(response string) string {
 			output = fmt.Sprintf("Error executing %s: %v", toolName, err)
 		}
 
-		// Replace the tool call with the output
-		result = strings.Replace(result, match[0], fmt.Sprintf("<tool_result>%s</tool_result>", output), 1)
+		replacements[match[0]] = fmt.Sprintf("<tool_result>%s</tool_result>", output)
+	}
+
+	result := response
+	for original, replacement := range replacements {
+		result = strings.Replace(result, original, replacement, -1)
 	}
 
 	return result
+}
+
+// ExtractToolName extracts the tool name from a response string.
+func ExtractToolName(response string) string {
+	toolCallPattern := regexp.MustCompile(`<tool>(\w+)\((?:[\s\S]*?)\)</tool>`)
+	match := toolCallPattern.FindStringSubmatch(response)
+	if len(match) > 1 {
+		return match[1]
+	}
+	return ""
 }

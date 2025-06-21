@@ -51,17 +51,12 @@ type Usage struct {
 	OutputTokens int `json:"output_tokens"`
 }
 
-// SendPromptToClaude sends a prompt to Claude API and returns the response
-func SendPromptToClaude(prompt string, apiKey string, systemPrompt string) (string, *Usage, error) {
+// SendMessagesToClaude sends a prompt to Claude API and returns the response
+func SendMessagesToClaude(messages []Message, apiKey string, systemPrompt string) (string, *Usage, error) {
 	request := AnthropicRequest{
-		Model:     Model,
-		MaxTokens: 4096,
-		Messages: []Message{
-			{
-				Role:    "user",
-				Content: prompt,
-			},
-		},
+		Model:       Model,
+		MaxTokens:   4096,
+		Messages:    messages,
 		Temperature: 0.7,
 		System:      systemPrompt,
 	}
