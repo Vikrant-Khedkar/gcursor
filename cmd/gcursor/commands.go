@@ -2,8 +2,10 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -12,6 +14,7 @@ import (
 	"github.com/vikrant/gcursor/pkg/config"
 	"github.com/vikrant/gcursor/pkg/tools"
 	"github.com/vikrant/gcursor/pkg/utils"
+	"github.com/vikrant/gcursor/pkg/mapper"
 )
 
 // SetupCommands initializes all commands for the application
@@ -168,12 +171,51 @@ func SetupCommands() *cobra.Command {
 		},
 	}
 
+	// Map command for scanning a repository
+	mapCmd := &cobra.Command{
+		Use:   "map [path]",
+		Short: "Map the symbols of a repository",
+		Long:  `Scans a repository, extracts symbols from supported files, and prints a JSON representation of the repo map.`,
+		Args:  cobra.MaximumNArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			repoPath := "."
+			if len(args) > 0 {
+				repoPath = args[0]
+			}
+
+			absPath, err := filepath.Abs(repoPath)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error getting absolute path: %v\n", err)
+				os.Exit(1)
+			}
+
+			fmt.Fprintf(os.Stderr, "Scanning repository at: %s\n", absPath)
+
+			repoMapper, err := mapper.NewRepoMapper(absPath)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error creating repo mapper: %v\n", err)
+				os.Exit(1)
+			}
+
+			repoMap := repoMapper.GetRepoMap()
+
+			jsonOutput, err := json.MarshalIndent(repoMap, "", "  ")
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Error marshalling repo map to JSON: %v\n", err)
+				os.Exit(1)
+			}
+
+			fmt.Println(string(jsonOutput))
+		},
+	}
+
 	// Add all commands to root
 	rootCmd.AddCommand(startCmd)
 	rootCmd.AddCommand(setAPIKeyCmd)
 	rootCmd.AddCommand(setSystemPromptCmd)
 	rootCmd.AddCommand(ggCmd)
 	rootCmd.AddCommand(installCmd)
+	rootCmd.AddCommand(mapCmd)
 
 	return rootCmd
 }
@@ -204,4 +246,12 @@ func handlePrompt(prompt string, apiKey string) {
 	fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n",
 		usage.InputTokens,
 		usage.OutputTokens)
+}
+
+func Execute() {
+	rootCmd := SetupCommands()
+	if err := rootCmd.Execute(); err != nil {
+		fmt.Fprintf(os.Stderr, "Whoops. There was an error while executing your CLI '%s'", err)
+		os.Exit(1)
+	}
 }

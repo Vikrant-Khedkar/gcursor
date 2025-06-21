@@ -1,119 +1,119 @@
-# gcursor
+# gcursor: Your AI Coding Assistant in the Terminal
 
-A global CLI tool for interacting with Gcursor from anywhere in your terminal.
+GCursor is a powerful command-line tool that brings the intelligence of Anthropic's Claude models directly to your terminal. It's designed to be a seamless part of your development workflow, helping you write, understand, and refactor code without ever leaving the command line.
 
 ## Features
 
-- Global CLI tool accessible from any directory
-- Uses Anthropic's Claude 3 Sonnet model
-- Simple interface with `gg` prompt prefix
-- Secure API key storage
-
-## Prerequisites
-
-- Go (version 1.18 or higher)
-- macOS
-- Anthropic API key (get one from [https://console.anthropic.com/](https://console.anthropic.com/))
+- **Direct Command-Line Interaction**: Get instant help by passing a prompt directly to `gcursor`.
+- **Global `gg` Alias**: Use the short and convenient `gg` command from anywhere in your terminal.
+- **Interactive Sessions**: Start a persistent session for conversations with your AI assistant.
+- **Customizable System Prompts**: Tailor the AI's personality, instructions, and context to fit your needs.
+- **Code-Aware Context with Repository Mapping**: GCursor can scan your entire codebase to understand its structure and symbols, providing the AI with deep context for more accurate and intelligent responses.
 
 ## Installation
 
-### Option 1: Using the built-in install command
+1.  **Build from Source**:
+    First, build the application using the Go compiler.
+    ```sh
+    go build -o gcursor ./cmd/gcursor
+    ```
 
-1. Clone this repository:
-```bash
-git clone https://github.com/vikrant/gcursor.git
+2.  **Run the Installer**:
+    The `install` command creates a symlink for `gcursor` and the `gg` alias in a common binary directory (`/usr/local/bin`).
+    ```sh
+    ./gcursor install
+    ```
+    You may be prompted for your password as this requires sudo privileges.
+
+## Configuration
+
+Before you can use GCursor, you need to configure your API key.
+
+### 1. Set Your API Key
+
+Run the `config` command and enter your Anthropic API key when prompted.
+```sh
+gcursor config
+Enter your Anthropic API key: sk-ant-xxxxxxxx
+API key saved successfully!
 ```
 
-2. Navigate to the project directory:
-```bash
-cd gcursor
-```
+### 2. (Optional) Set a Custom System Prompt
 
-3. Build and install in one go:
-```bash
-go build && ./gcursor install
-```
-
-This will build the binary and create symlinks for both `gcursor` and `gg` in `/usr/local/bin/`, making them globally accessible.
-
-### Option 2: Manual build and install
-
-1. Clone this repository:
-```bash
-git clone https://github.com/vikrant/gcursor.git
-```
-
-2. Navigate to the project directory:
-```bash
-cd gcursor
-```
-
-3. Build the Go binary:
-```bash
-go build
-```
-
-4. Move the binary to a location in your PATH:
-```bash
-sudo mv gcursor /usr/local/bin/
-sudo ln -s /usr/local/bin/gcursor /usr/local/bin/gg
-sudo chmod +x /usr/local/bin/gcursor
+You can customize the system prompt to guide the AI's behavior. Run the `system` command and enter your new prompt.
+```sh
+gcursor system
+Enter new system prompt...
+System prompt saved successfully!
 ```
 
 ## Usage
 
-### Setup
+### One-Off Prompts
 
-1. Configure your API key:
+For quick questions or commands, you can pass a prompt directly to `gcursor` or `gg`.
 
-```bash
-gcursor config
+```sh
+gcursor "write a Go function that reverses a string"
+```
+or
+```sh
+gg "explain this regex: ^[a-zA-Z0-9_-]{3,16}$"
 ```
 
-You will be prompted to enter your Anthropic API key which will be securely stored.
+### Interactive Session
 
-2. (Optional) Set a custom system prompt:
+For a more conversational experience, start an interactive session.
 
-```bash
-gcursor system
-```
-
-This allows you to set a custom system prompt that will be sent with every request to Claude. You can type a multi-line prompt and press Ctrl+D (Unix) or Ctrl+Z followed by Enter (Windows) when done. If left empty, a default system prompt will be used.
-
-### Starting a session
-
-Start a gcursor session:
-
-```bash
+```sh
 gcursor start
 ```
+You can now use `gg <prompt>` within the session. Type `exit` to end the session.
 
-### Interacting with Claude
+## Repository Mapping
 
-Once the session is started, use the `gg` prefix followed by your prompt:
+The `map` command is a powerful feature that scans your codebase and extracts a map of all its symbols (functions, types, variables, etc.). This provides deep context to the AI, enabling more sophisticated code analysis and generation.
 
+### How it Works
+
+The command walks your repository, respects `.gitignore` rules, and uses `tree-sitter` to parse supported languages and extract symbols based on query files located in `pkg/mapper/queries`.
+
+### How to Run it
+
+To map the current directory, run:
+```sh
+gcursor map .
 ```
-> gg What's the capital of France?
+This will output a JSON object containing two main keys:
+- `file_tree`: A flat list of all files and directories in the repository.
+- `symbols`: A map where keys are file paths and values are lists of symbols found in that file.
+
+### Example Output Snippet
+```json
+{
+  "file_tree": [
+    {
+      "path": "cmd",
+      "name": "cmd",
+      "is_dir": true,
+      "size": 0
+    },
+    // ... more files and directories
+  ],
+  "symbols": {
+    "cmd/gcursor/main.go": [
+      {
+        "name": "main",
+        "type": "function",
+        "start_line": 15,
+        "end_line": 18,
+        "code": "func main() {\n\tSetupCommands().Execute()\n}",
+        "file": "cmd/gcursor/main.go"
+      }
+      // ... more symbols
+    ]
+  }
+}
 ```
 
-Claude will respond with the answer.
-
-To exit the session, type:
-
-```
-> exit
-```
-
-## Project Structure
-
-The codebase is modularized into the following packages:
-
-- `cmd/gcursor/`: Command handling code (main CLI entry points)
-- `pkg/api/`: API client for Anthropic's Claude API
-- `pkg/config/`: Configuration management for API keys and system prompts
-- `pkg/tools/`: File manipulation tools and tool call execution logic
-- `pkg/utils/`: Utility functions like global installation
-
-## License
-
-MIT
+This functionality is the foundation for turning GCursor from a simple chatbot into a true, context-aware AI coding assistant. 
