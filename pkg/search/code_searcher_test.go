@@ -1,6 +1,9 @@
 package search
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +15,19 @@ func TestCodeSearcher_Search(t *testing.T) {
 
 	searcher, err := NewCodeSearcher(repoPath)
 	assert.NoError(t, err)
+
+	// Helper to get line number for a query in a file
+	getLineNum := func(filePath, query string) int {
+		content, err := os.ReadFile(filepath.Join(repoPath, filePath))
+		assert.NoError(t, err)
+		lines := strings.Split(string(content), "\n")
+		for i, line := range lines {
+			if strings.Contains(line, query) {
+				return i + 1
+			}
+		}
+		return -1 // Should not happen in these tests
+	}
 
 	testCases := []struct {
 		name               string
@@ -33,7 +49,7 @@ func TestCodeSearcher_Search(t *testing.T) {
 			options:         &SearchOptions{UseGitignore: true},
 			expectedMatches: 1,
 			expectedFile:    "main.go",
-			expectedLineNum: 6,
+			expectedLineNum: getLineNum("main.go", `fmt.Println("Hello, World!")`),
 			expectedLine:    `	fmt.Println("Hello, World!") // A comment`,
 		},
 		{
@@ -43,7 +59,7 @@ func TestCodeSearcher_Search(t *testing.T) {
 			options:         &SearchOptions{CaseSensitive: false, UseGitignore: true},
 			expectedMatches: 1,
 			expectedFile:    "main.go",
-			expectedLineNum: 6,
+			expectedLineNum: getLineNum("main.go", `fmt.Println("Hello, World!")`),
 		},
 		{
 			name:            "File pattern search, finds match in Python file",
@@ -59,7 +75,7 @@ func TestCodeSearcher_Search(t *testing.T) {
 			options:         &SearchOptions{ContextLinesBefore: 1, ContextLinesAfter: 1, UseGitignore: true},
 			expectedMatches: 1,
 			expectedFile:    "scripts/helper.py",
-			expectedLineNum: 4,
+			expectedLineNum: getLineNum("scripts/helper.py", `# A simple helper`),
 			expectedLine:    `    # A simple helper`,
 			expectedCtxBefore: []string{`def helper_function():`},
 			expectedCtxAfter:  []string{`    print("Hello from Python")`},
@@ -78,7 +94,7 @@ func TestCodeSearcher_Search(t *testing.T) {
 			options:         &SearchOptions{UseGitignore: false},
 			expectedMatches: 1,
 			expectedFile:    "app.log",
-			expectedLineNum: 1,
+			expectedLineNum: getLineNum("app.log", "this is a log"),
 		},
 		{
 			name:            "Search for content in all files",

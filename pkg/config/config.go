@@ -26,8 +26,12 @@ AVAILABLE TOOLS:
 3. <tool>FileRead(path)</tool>
 4. <tool>FileDelete(path)</tool>
 5. <tool>FileList(directory)</tool>
+6. <tool>CodeSearch(query, filePattern)</tool> - Searches for a query in files matching a glob pattern. Use '**/' for recursive search (e.g., '**/*.go').
 
 Your response must ONLY be the plan. Do not include any other text, explanation, or commentary.`
+
+// SynthesizerSystemPrompt instructs the AI to synthesize a final answer from tool output.
+const SynthesizerSystemPrompt = `You are a helpful AI assistant. The user asked a question, a tool was run to gather information, and now you have the result. Your task is to answer the user's original question based on the tool's output. Provide a clear and concise answer in markdown format. If the tool output doesn't contain enough information to answer the question, say so.`
 
 // ExecutorSystemPrompt instructs the AI to execute a plan.
 const ExecutorSystemPrompt = `You are an AI executor. Your only job is to execute the user's plan.

@@ -169,6 +169,8 @@ func executeWithRetry(toolName string, args map[string]string, config RetryConfi
 			output, err = FileDeleteTool(args["path"])
 		case "FileList":
 			output, err = FileListTool(args["directory"])
+		case "CodeSearch":
+			output, err = CodeSearchTool(args["query"], args["filePattern"])
 		default:
 			return "", fmt.Errorf("unknown tool: %s", toolName)
 		}
@@ -231,6 +233,13 @@ func DetectAndExecuteToolCalls(response string) string {
 		case "FileList":
 			if len(args) > 0 {
 				argsMap["directory"] = args[0]
+			}
+		case "CodeSearch":
+			if len(args) > 0 {
+				argsMap["query"] = args[0]
+			}
+			if len(args) > 1 {
+				argsMap["filePattern"] = args[1]
 			}
 		}
 

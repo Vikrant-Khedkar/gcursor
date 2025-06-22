@@ -52,12 +52,24 @@ func main() {
 		// For single-step plans, execute directly.
 		if strings.Count(plan, "<tool>") == 1 {
 			fmt.Println("🏃 Running tool...")
-			result := tools.DetectAndExecuteToolCalls(plan)
-			// Clean up the result for display
-			result = strings.TrimPrefix(result, "<tool_result>")
-			result = strings.TrimSuffix(result, "</tool_result>")
+			toolResult := tools.DetectAndExecuteToolCalls(plan)
+
+			// --- Synthesis Step ---
+			fmt.Println("🤔 Synthesizing answer...")
+			synthesisMessages := []api.Message{
+				{Role: "user", Content: prompt},
+				{Role: "assistant", Content: plan}, // The tool call is the assistant's action
+				{Role: "user", Content: toolResult}, // The tool result is like a user response to the tool call
+			}
+
+			finalAnswer, _, err := api.SendMessagesToClaude(synthesisMessages, apiKey, config.SynthesizerSystemPrompt)
+			if err != nil {
+				fmt.Printf("Error getting final answer from Claude: %s\n", err)
+				os.Exit(1)
+			}
+
 			fmt.Println("🤖 Claude:")
-			fmt.Println(result)
+			fmt.Println(finalAnswer)
 			return
 		}
 
