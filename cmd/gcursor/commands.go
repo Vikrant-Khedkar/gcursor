@@ -368,6 +368,24 @@ func handlePrompt(prompt string, apiKey string) {
 		fmt.Printf("Error getting plan from Claude: %s\n", err)
 		os.Exit(1)
 	}
+	fmt.Printf("DEBUG: Plan received: %q\n", plan)
+
+	// For single-step plans, execute directly.
+	if strings.Count(plan, "<tool>") == 1 {
+		fmt.Println("🏃 Running tool...")
+		result := tools.DetectAndExecuteToolCalls(plan)
+		// Clean up the result for display
+		result = strings.TrimPrefix(result, "<tool_result>")
+		result = strings.TrimSuffix(result, "</tool_result>")
+		fmt.Println("🤖 Claude:")
+		fmt.Println(result)
+		return
+	}
+
+	if strings.TrimSpace(plan) == "" {
+		fmt.Println("🤖 Claude returned an empty plan. Cannot proceed.")
+		os.Exit(1)
+	}
 
 	// --- Executor Step ---
 	messages := []api.Message{

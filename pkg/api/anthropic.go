@@ -57,7 +57,7 @@ func SendMessagesToClaude(messages []Message, apiKey string, systemPrompt string
 		Model:       Model,
 		MaxTokens:   4096,
 		Messages:    messages,
-		Temperature: 0.7,
+		Temperature: 0.2,
 		System:      systemPrompt,
 	}
 

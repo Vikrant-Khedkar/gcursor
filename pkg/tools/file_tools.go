@@ -82,27 +82,19 @@ func FileDeleteTool(path string) (string, error) {
 	return fmt.Sprintf("File deleted successfully at %s", path), nil
 }
 
-// FileListTool lists files in a directory
-func FileListTool(dir string) (string, error) {
-	// Check if directory exists
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		return "", fmt.Errorf("directory does not exist at %s", dir)
-	}
-
-	// List files in the directory
-	files, err := os.ReadDir(dir)
+// FileListTool lists all files in a given directory
+func FileListTool(directory string) (string, error) {
+	files, err := os.ReadDir(directory)
 	if err != nil {
 		return "", fmt.Errorf("failed to read directory: %v", err)
 	}
 
-	var result strings.Builder
-	result.WriteString(fmt.Sprintf("Files in %s:\n", dir))
+	var fileNames []string
 	for _, file := range files {
-		result.WriteString(file.Name())
-		result.WriteString("\n")
+		fileNames = append(fileNames, file.Name())
 	}
 
-	return result.String(), nil
+	return strings.Join(fileNames, "\n"), nil
 }
 
 // ParseToolCallArgs parses arguments from a tool call string with better handling for quoted content
@@ -159,58 +151,42 @@ func DefaultRetryConfig() RetryConfig {
 }
 
 // executeWithRetry executes a tool function with retry mechanism
-func executeWithRetry(toolName string, args []string, config RetryConfig) (string, error) {
+func executeWithRetry(toolName string, args map[string]string, config RetryConfig) (string, error) {
+	var output string
 	var lastErr error
 	waitTime := config.InitialWait
 
-	for attempt := 0; attempt <= config.MaxRetries; attempt++ {
-		var output string
+	for attempt := 0; attempt < config.MaxRetries; attempt++ {
 		var err error
-
 		switch toolName {
 		case "FileCreate":
-			if len(args) >= 2 {
-				output, err = FileCreateTool(args[0], args[1])
-			} else {
-				return "Error: FileCreate requires path and content arguments", nil
-			}
+			output, err = FileCreateTool(args["path"], args["content"])
 		case "FileEdit":
-			if len(args) >= 2 {
-				output, err = FileEditTool(args[0], args[1])
-			} else {
-				return "Error: FileEdit requires path and content arguments", nil
-			}
+			output, err = FileEditTool(args["path"], args["content"])
 		case "FileRead":
-			if len(args) >= 1 {
-				output, err = FileReadTool(args[0])
-			} else {
-				return "Error: FileRead requires path argument", nil
-			}
+			output, err = FileReadTool(args["path"])
 		case "FileDelete":
-			if len(args) >= 1 {
-				output, err = FileDeleteTool(args[0])
-			} else {
-				return "Error: FileDelete requires path argument", nil
-			}
+			output, err = FileDeleteTool(args["path"])
 		case "FileList":
-			if len(args) >= 1 {
-				output, err = FileListTool(args[0])
-			} else {
-				return "Error: FileList requires directory path argument", nil
-			}
+			output, err = FileListTool(args["directory"])
 		default:
-			return fmt.Sprintf("Error: Unknown tool '%s'", toolName), nil
+			return "", fmt.Errorf("unknown tool: %s", toolName)
 		}
 
 		if err == nil {
-			return output, nil
+			return output, nil // Success
 		}
 
 		lastErr = err
-		if attempt < config.MaxRetries {
-			// Sleep with exponential backoff
+
+		// Don't retry on certain errors (e.g., file not found for read)
+		if os.IsNotExist(err) && toolName == "FileRead" {
+			break
+		}
+
+		if attempt < config.MaxRetries-1 {
 			time.Sleep(waitTime)
-			waitTime = time.Duration(float64(waitTime) * 1.5)
+			waitTime *= 2 // Exponential backoff
 			if waitTime > config.MaxWait {
 				waitTime = config.MaxWait
 			}
@@ -222,73 +198,49 @@ func executeWithRetry(toolName string, args []string, config RetryConfig) (strin
 
 // DetectAndExecuteToolCalls parses Claude's response for tool calls and executes them
 func DetectAndExecuteToolCalls(response string) string {
-	// Define regex patterns for tool calls
 	toolCallPattern := regexp.MustCompile(`<tool>(\w+)\(([\s\S]*?)\)</tool>`)
-	// Define pattern for structured XML-like output format
-	structuredOutputPattern := regexp.MustCompile(`<response>[\s\S]*?</response>`)
-
-	// Initialize retry configuration
 	retryConfig := DefaultRetryConfig()
 
-	// Check if the response is in the new structured format
-	if structuredOutputPattern.MatchString(response) {
-		// Extract tool calls from the structured format
-		toolCallRegex := regexp.MustCompile(`<toolcall>[\s\S]*?<toolid>(\w+)</toolid>[\s\S]*?<toolargs>([\s\S]*?)</toolargs>[\s\S]*?</toolcall>`)
-		matches := toolCallRegex.FindAllStringSubmatch(response, -1)
-
-		if len(matches) == 0 {
-			// No tool calls found, return the original response
-			return response
-		}
-
-		// Process each tool call
-		replacements := make(map[string]string)
-		for _, match := range matches {
-			toolName := match[1]
-			args := ParseToolCallArgs(match[2])
-
-			// Execute the tool function with retry mechanism
-			output, err := executeWithRetry(toolName, args, retryConfig)
-			if err != nil {
-				output = fmt.Sprintf("Error executing %s: %v", toolName, err)
-			}
-
-			replacements[match[0]] = fmt.Sprintf("<tool_result>%s</tool_result>", output)
-		}
-
-		result := response
-		for original, replacement := range replacements {
-			result = strings.Replace(result, original, replacement, -1)
-		}
-
-		return result
-	}
-
-	// Handle old format tool calls
 	matches := toolCallPattern.FindAllStringSubmatch(response, -1)
 	if len(matches) == 0 {
-		// No tool calls found, return the original response
 		return response
 	}
 
-	// Process each tool call
-	replacements := make(map[string]string)
+	result := response
 	for _, match := range matches {
 		toolName := match[1]
-		args := ParseToolCallArgs(match[2])
+		argStr := match[2]
+		
+		// Parse positional arguments from the string
+		args := ParseToolCallArgs(argStr)
+		argsMap := make(map[string]string)
 
-		// Execute the tool function with retry mechanism
-		output, err := executeWithRetry(toolName, args, retryConfig)
+		// Map positional args to named args based on tool
+		switch toolName {
+		case "FileCreate", "FileEdit":
+			if len(args) > 0 {
+				argsMap["path"] = args[0]
+			}
+			if len(args) > 1 {
+				argsMap["content"] = args[1]
+			}
+		case "FileRead", "FileDelete":
+			if len(args) > 0 {
+				argsMap["path"] = args[0]
+			}
+		case "FileList":
+			if len(args) > 0 {
+				argsMap["directory"] = args[0]
+			}
+		}
+
+		output, err := executeWithRetry(toolName, argsMap, retryConfig)
 		if err != nil {
 			output = fmt.Sprintf("Error executing %s: %v", toolName, err)
 		}
 
-		replacements[match[0]] = fmt.Sprintf("<tool_result>%s</tool_result>", output)
-	}
-
-	result := response
-	for original, replacement := range replacements {
-		result = strings.Replace(result, original, replacement, -1)
+		// Replace the original tool call with the result
+		result = strings.Replace(result, match[0], fmt.Sprintf("<tool_result>%s</tool_result>", output), 1)
 	}
 
 	return result
