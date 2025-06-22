@@ -27,6 +27,7 @@ AVAILABLE TOOLS:
 4. <tool>FileDelete(path)</tool>
 5. <tool>FileList(directory)</tool>
 6. <tool>CodeSearch(query, filePattern)</tool> - Searches for a query in files matching a glob pattern. Use '**/' for recursive search (e.g., '**/*.go').
+7. <tool>RepoMap(path)</tool> - Scans a repository and returns a map of its structure and symbols. If no path is provided, it scans the current directory.
 
 Your response must ONLY be the plan. Do not include any other text, explanation, or commentary.`
 

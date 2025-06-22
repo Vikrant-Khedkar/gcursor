@@ -171,6 +171,12 @@ func executeWithRetry(toolName string, args map[string]string, config RetryConfi
 			output, err = FileListTool(args["directory"])
 		case "CodeSearch":
 			output, err = CodeSearchTool(args["query"], args["filePattern"])
+		case "RepoMap":
+			path := ""
+			if p, ok := args["path"]; ok {
+				path = p
+			}
+			output, err = RepoMapTool(path)
 		default:
 			return "", fmt.Errorf("unknown tool: %s", toolName)
 		}
@@ -240,6 +246,10 @@ func DetectAndExecuteToolCalls(response string) string {
 			}
 			if len(args) > 1 {
 				argsMap["filePattern"] = args[1]
+			}
+		case "RepoMap":
+			if len(args) > 0 {
+				argsMap["path"] = args[0]
 			}
 		}
 
