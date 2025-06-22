@@ -11,9 +11,6 @@ import (
 	"github.com/smacker/go-tree-sitter/golang"
 	"github.com/smacker/go-tree-sitter/javascript"
 	"github.com/smacker/go-tree-sitter/python"
-	"github.com/smacker/go-tree-sitter/ruby"
-	"github.com/smacker/go-tree-sitter/rust"
-	"github.com/smacker/go-tree-sitter/typescript/typescript"
 )
 
 //go:embed queries/**
@@ -34,18 +31,10 @@ var langMap = map[string]struct {
 	lang *sitter.Language
 	name string
 }{
-	".go":   {golang.GetLanguage(), "go"},
-	".py":   {python.GetLanguage(), "python"},
-	".js":   {javascript.GetLanguage(), "javascript"},
-	".ts":   {typescript.GetLanguage(), "typescript"},
-	".jsx":  {javascript.GetLanguage(), "javascript"},
-	".tsx":  {typescript.GetLanguage(), "typescript"},
-	".rb":   {ruby.GetLanguage(), "ruby"},
-	".rs":   {rust.GetLanguage(), "rust"},
-	".java": {nil, "java"}, // Placeholder for future support
-	".c":    {nil, "c"},    // Placeholder for future support
-	".cpp":  {nil, "cpp"},  // Placeholder for future support
-	".h":    {nil, "c"},    // Placeholder for future support
+	".go":  {golang.GetLanguage(), "go"},
+	".py":  {python.GetLanguage(), "python"},
+	".js":  {javascript.GetLanguage(), "javascript"},
+	".jsx": {javascript.GetLanguage(), "javascript"},
 }
 
 // IsSupported checks if a file extension is supported for symbol extraction.
@@ -80,21 +69,36 @@ func ExtractSymbols(fileExt string, content []byte) ([]SymbolInfo, error) {
 		return nil, fmt.Errorf("could not read embedded query file %s: %w", queryFile, err)
 	}
 
+	// Debug: Log the query content
+	log.Printf("Query content for %s:\n%s", queryFile, string(queryBytes))
+
 	parser := sitter.NewParser()
 	parser.SetLanguage(langInfo.lang)
 	defer parser.Close()
 
 	tree, err := parser.ParseCtx(context.Background(), nil, content)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse error: %w", err)
 	}
 	defer tree.Close()
 
+	// Debug: Print the AST for the root node
+	log.Printf("AST for %s: %s", fileExt, tree.RootNode().String())
+
 	query, err := sitter.NewQuery(queryBytes, langInfo.lang)
 	if err != nil {
-		return nil, fmt.Errorf("query compilation error: %w", err)
+		return nil, fmt.Errorf("query compilation error: %w\nQuery: %s", err, string(queryBytes))
 	}
 	defer query.Close()
+
+	// Debug: Log query patterns and captures
+	patternCount := int(query.PatternCount())
+	captureCount := int(query.CaptureCount())
+	log.Printf("Query patterns: %d", patternCount)
+	log.Printf("Query captures: %d", captureCount)
+	for i := 0; i < captureCount; i++ {
+		log.Printf("  Capture %d: %s", i, query.CaptureNameForId(uint32(i)))
+	}
 
 	return executeQuery(tree, content, query), nil
 }
