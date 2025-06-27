@@ -12,6 +12,17 @@ import (
 	"github.com/vikrant/gcursor/pkg/tools"
 )
 
+// truncateString shortens a string to a maximum length, adding "..." if needed
+func truncateString(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	if maxLen > 3 {
+		return s[:maxLen-3] + "..."
+	}
+	return s[:maxLen]
+}
+
 func main() {
 	// Check if the program is being called as 'gg'
 	execPath, _ := os.Executable()
@@ -38,43 +49,42 @@ func main() {
 		}
 
 		// --- Planner Step ---
-		fmt.Println("🤔 Thinking and planning...")
+		fmt.Println("\n🧠 Planning your request...")
 		plannerMessages := []api.Message{
 			{Role: "user", Content: prompt},
 		}
 		plan, _, err := api.SendMessagesToClaude(plannerMessages, apiKey, config.PlannerSystemPrompt)
 		if err != nil {
-			fmt.Printf("Error getting plan from Claude: %s\n", err)
+			fmt.Printf("❌ Error: %s\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("DEBUG: Plan received: %q\n", plan)
 
 		// For single-step plans, execute directly.
 		if strings.Count(plan, "<tool>") == 1 {
-			fmt.Println("🏃 Running tool...")
+			fmt.Println("\n⚡️ Executing your request...")
 			toolResult := tools.DetectAndExecuteToolCalls(plan)
 
 			// --- Synthesis Step ---
-			fmt.Println("🤔 Synthesizing answer...")
+			fmt.Println("\n✨ Preparing response...")
 			synthesisMessages := []api.Message{
 				{Role: "user", Content: prompt},
-				{Role: "assistant", Content: plan}, // The tool call is the assistant's action
+				{Role: "assistant", Content: plan},  // The tool call is the assistant's action
 				{Role: "user", Content: toolResult}, // The tool result is like a user response to the tool call
 			}
 
 			finalAnswer, _, err := api.SendMessagesToClaude(synthesisMessages, apiKey, config.SynthesizerSystemPrompt)
 			if err != nil {
-				fmt.Printf("Error getting final answer from Claude: %s\n", err)
+				fmt.Printf("❌ Error: %s\n", err)
 				os.Exit(1)
 			}
 
-			fmt.Println("🤖 Claude:")
+			fmt.Println("\n🤖 Response:")
 			fmt.Println(finalAnswer)
 			return
 		}
 
 		if strings.TrimSpace(plan) == "" {
-			fmt.Println("🤖 Claude returned an empty plan. Cannot proceed.")
+			fmt.Println("\n❌ Failed to create a plan. Please try rephrasing your request.")
 			os.Exit(1)
 		}
 
@@ -85,49 +95,72 @@ func main() {
 		}
 
 		const maxTurns = 10 // Increased for more complex plans
-		for i := 0; i < maxTurns; i++ {
+		turnCount := 0
+
+		for turnCount < maxTurns {
+			turnCount++
+			fmt.Printf("\n🔄 Step %d/%d\n", turnCount, maxTurns)
+
 			// Get next step from Executor
-			response, usage, err := api.SendMessagesToClaude(messages, apiKey, config.ExecutorSystemPrompt)
+			fmt.Print("⚡️ Processing")
+			for i := 0; i < 3; i++ {
+				time.Sleep(150 * time.Millisecond)
+				fmt.Print(".")
+			}
+			fmt.Println()
+
+			response, _, err := api.SendMessagesToClaude(messages, apiKey, config.ExecutorSystemPrompt)
 			if err != nil {
-				fmt.Printf("Error: %s\n", err)
+				fmt.Printf("❌ Error: %v\n", err)
 				os.Exit(1)
 			}
 
+			// Check for stop condition
+			if strings.TrimSpace(response) == "<stop>" {
+				fmt.Println("\n✅ Task completed successfully!")
+				return
+			}
+
+			// Extract and log tool calls
 			toolName := tools.ExtractToolName(response)
 			if toolName != "" {
-				fmt.Printf("🏃 Running %s", toolName)
-				for i := 0; i < 3; i++ {
-					time.Sleep(150 * time.Millisecond)
-					fmt.Print(".")
-				}
-				fmt.Println()
+				fmt.Printf("\n🛠️  Executing: %s\n", toolName)
 			} else {
-				fmt.Println("🤔 Thinking...")
-			}
-
-			// Add assistant's response (the tool call) to messages
-			messages = append(messages, api.Message{Role: "assistant", Content: response})
-
-			// If response contains <stop>, we are done
-			if strings.Contains(response, "<stop>") {
-				fmt.Println("🤖 Claude:")
-				fmt.Println(strings.Replace(response, "<stop>", "", -1))
-				fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n", usage.InputTokens, usage.OutputTokens)
+				fmt.Println("\n🤖 Response:")
+				fmt.Println(strings.TrimSpace(strings.Replace(response, "<stop>", "", -1)))
 				return
 			}
 
-			// Process the response for tool calls
+			// Process tool calls
 			toolResult := tools.DetectAndExecuteToolCalls(response)
 
-			// Add tool result to messages
-			messages = append(messages, api.Message{Role: "user", Content: toolResult})
+			// Handle tool execution result
+			if toolResult != response {
+				// Log tool result with truncation if needed
+				displayResult := toolResult
+				if len(displayResult) > 500 {
+					displayResult = displayResult[:500] + "... [truncated]"
+				}
+				fmt.Println("✅ Done!")
+			} else {
+				fmt.Println("⚠️  No actions were executed")
+			}
 
-			// If no tool was called, we are done (or something went wrong)
-			if toolResult == response {
-				fmt.Println("🤖 Claude:")
-				fmt.Println(response)
-				fmt.Printf("\n[Input tokens: %d, Output tokens: %d]\n", usage.InputTokens, usage.OutputTokens)
-				return
+			// Add tool result to messages for context
+			messages = append(messages, api.Message{
+				Role:    "user",
+				Content: toolResult,
+			})
+
+			// Add a small delay between turns
+			time.Sleep(300 * time.Millisecond)
+		}
+
+		// If we get here, we've reached max turns
+		fmt.Println("\n⚠️  Maximum steps reached. Here's what was completed:")
+		for _, msg := range messages {
+			if msg.Role == "assistant" {
+				fmt.Printf("🤖 %s\n", truncateString(msg.Content, 100))
 			}
 		}
 	} else {

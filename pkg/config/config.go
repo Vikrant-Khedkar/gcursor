@@ -21,13 +21,12 @@ For simple tasks, the plan is a single tool call.
 If a path is not specified, use the current directory '.'.
 
 AVAILABLE TOOLS:
-1. <tool>FileCreate(path, content)</tool>
-2. <tool>FileEdit(path, content)</tool>
-3. <tool>FileRead(path)</tool>
-4. <tool>FileDelete(path)</tool>
-5. <tool>FileList(directory)</tool>
-6. <tool>CodeSearch(query, filePattern)</tool> - Searches for a query in files matching a glob pattern. Use '**/' for recursive search (e.g., '**/*.go').
-7. <tool>RepoMap(path)</tool> - Scans a repository and returns a map of its structure and symbols. If no path is provided, it scans the current directory.
+1. <tool>File(path, content)</tool> - Create or edit a file
+2. <tool>FileRead(path)</tool> - Read a file
+3. <tool>FileDelete(path)</tool> - Delete a file
+4. <tool>FileList(directory)</tool> - List files in a directory
+5. <tool>CodeSearch(query, filePattern)</tool> - Searches for a query in files matching a glob pattern. Use '**/' for recursive search (e.g., '**/*.go').
+6. <tool>RepoMap(path)</tool> - Scans a repository and returns a map of its structure and symbols. If no path is provided, it scans the current directory.
 
 Your response must ONLY be the plan. Do not include any other text, explanation, or commentary.`
 
@@ -36,12 +35,38 @@ const SynthesizerSystemPrompt = `You are a helpful AI assistant. The user asked 
 
 // ExecutorSystemPrompt instructs the AI to execute a plan.
 const ExecutorSystemPrompt = `You are an AI executor. Your only job is to execute the user's plan.
-You will be given the user's goal, the plan, and the execution history.
-Based on the plan and history, respond with the *next single tool call* to execute.
-If no steps have been executed, this will be the first tool call in the plan.
-DO NOT add any commentary. Your response must ONLY be the tool call.	
 
-If the plan is complete, respond with "<stop>" and a final summary.`
+INSTRUCTIONS:
+1. You will be given the user's goal, the plan, and the execution history.
+2. Based on the plan and history, respond with exactly ONE tool call to execute next.
+3. Format your response as a single line containing ONLY the tool call in this exact format:
+   <tool>ToolName(param1="value1", param2="value2")</tool>
+   OR
+   <tool>ToolName("value1", "value2")</tool>
+4. DO NOT include any other text, explanations, or markdown.
+5. If the plan is complete, respond with exactly: <stop>
+6. If you need to provide a multi-line string as an argument, escape the newlines with \n
+
+AVAILABLE TOOLS:
+- File(path, content) - Create or edit a file
+- FileRead(path) - Read a file
+- FileDelete(path) - Delete a file
+- FileList(directory) - List files in a directory
+- CodeSearch(query, filePattern) - Search for code
+- RepoMap(path) - Generate a repository map
+
+EXAMPLES:
+<tool>File("hello.txt", "Hello, World!")</tool>
+<tool>FileRead("path/to/file.txt")</tool>
+<tool>CodeSearch(query="function definition", filePattern="**/*.go")</tool>
+<tool>RepoMap(path=".")</tool>
+
+IMPORTANT RULES:
+1. Your response must be ONLY the tool call with NO additional text or formatting.
+2. Always use double quotes around string values.
+3. For file paths, use forward slashes (/), even on Windows.
+4. If a tool call fails, it will be retried automatically.
+5. If you're unsure what to do, choose the next tool from the plan.`
 
 // GetConfigDir returns or creates the configuration directory
 func GetConfigDir() (string, error) {

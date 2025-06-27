@@ -63,12 +63,12 @@ func SendMessagesToClaude(messages []Message, apiKey string, systemPrompt string
 
 	jsonData, err := json.Marshal(request)
 	if err != nil {
-		return "", nil, fmt.Errorf("error marshalling request: %s", err)
+		return "", nil, fmt.Errorf("error marshalling request: %w", err)
 	}
 
 	req, err := http.NewRequest("POST", AnthropicAPI, bytes.NewBuffer(jsonData))
 	if err != nil {
-		return "", nil, fmt.Errorf("error creating request: %s", err)
+		return "", nil, fmt.Errorf("error creating request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -78,23 +78,18 @@ func SendMessagesToClaude(messages []Message, apiKey string, systemPrompt string
 	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", nil, fmt.Errorf("error sending request: %s", err)
+		return "", nil, fmt.Errorf("error sending request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", nil, fmt.Errorf("error reading response: %s", err)
-	}
-
-	if resp.StatusCode != 200 {
-		return "", nil, fmt.Errorf("error from API (status %d): %s", resp.StatusCode, string(body))
+		return "", nil, fmt.Errorf("error reading response: %w", err)
 	}
 
 	var response AnthropicResponse
-	err = json.Unmarshal(body, &response)
-	if err != nil {
-		return "", nil, fmt.Errorf("error unmarshalling response: %s", err)
+	if err := json.Unmarshal(body, &response); err != nil {
+		return "", nil, fmt.Errorf("error unmarshalling response: %w", err)
 	}
 
 	// Extract response text
@@ -104,6 +99,10 @@ func SendMessagesToClaude(messages []Message, apiKey string, systemPrompt string
 			responseText = block.Text
 			break
 		}
+	}
+
+	if resp.StatusCode != 200 {
+		return "", nil, fmt.Errorf("error from API (status %d): %s", resp.StatusCode, string(body))
 	}
 
 	return responseText, &response.Usage, nil

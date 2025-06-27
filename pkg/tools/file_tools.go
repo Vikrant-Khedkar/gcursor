@@ -15,40 +15,21 @@ type ToolCall struct {
 	Arguments map[string]string `json:"arguments"`
 }
 
-// FileCreateTool creates a new file with the given content
-func FileCreateTool(path, content string) (string, error) {
+// FileTool creates or edits a file with the given content.
+// If the file doesn't exist, it's created. If it exists, it's overwritten.
+func FileTool(path, content string) (string, error) {
 	// Create any necessary directories
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return "", fmt.Errorf("failed to create directory: %v", err)
+		return "", fmt.Errorf("failed to create directory for %s: %v", path, err)
 	}
 
-	// Check if file already exists
-	if _, err := os.Stat(path); err == nil {
-		return "", fmt.Errorf("file already exists at %s", path)
-	}
-
-	// Write the content to the file
+	// Write the content to the file, creating it if it doesn't exist.
 	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		return "", fmt.Errorf("failed to write file: %v", err)
+		return "", fmt.Errorf("failed to write file at %s: %v", path, err)
 	}
 
-	return fmt.Sprintf("File created successfully at %s", path), nil
-}
-
-// FileEditTool edits an existing file
-func FileEditTool(path string, content string) (string, error) {
-	// Check if file exists
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return "", fmt.Errorf("file does not exist at %s", path)
-	}
-
-	// Write the content to the file
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		return "", fmt.Errorf("failed to write file: %v", err)
-	}
-
-	return fmt.Sprintf("File edited successfully at %s", path), nil
+	return fmt.Sprintf("File processed successfully at %s", path), nil
 }
 
 // FileReadTool reads the content of a file
@@ -103,10 +84,10 @@ func ParseToolCallArgs(argString string) []string {
 	var args []string
 	var currentArg strings.Builder
 	inQuotes := false
-	
+
 	for i := 0; i < len(argString); i++ {
 		char := argString[i]
-		
+
 		if char == '"' {
 			// Toggle quote state
 			inQuotes = !inQuotes
@@ -120,7 +101,7 @@ func ParseToolCallArgs(argString string) []string {
 			currentArg.WriteByte(char)
 		}
 	}
-	
+
 	// Add the last argument
 	if currentArg.Len() > 0 {
 		args = append(args, strings.TrimSpace(currentArg.String()))
@@ -159,10 +140,8 @@ func executeWithRetry(toolName string, args map[string]string, config RetryConfi
 	for attempt := 0; attempt < config.MaxRetries; attempt++ {
 		var err error
 		switch toolName {
-		case "FileCreate":
-			output, err = FileCreateTool(args["path"], args["content"])
-		case "FileEdit":
-			output, err = FileEditTool(args["path"], args["content"])
+		case "File":
+			output, err = FileTool(args["path"], args["content"])
 		case "FileRead":
 			output, err = FileReadTool(args["path"])
 		case "FileDelete":
@@ -206,10 +185,23 @@ func executeWithRetry(toolName string, args map[string]string, config RetryConfi
 
 // DetectAndExecuteToolCalls parses Claude's response for tool calls and executes them
 func DetectAndExecuteToolCalls(response string) string {
-	toolCallPattern := regexp.MustCompile(`<tool>(\w+)\(([\s\S]*?)\)</tool>`)
+	// First normalize the response to replace newlines with spaces but preserve the structure
+	normalizedResponse := strings.ReplaceAll(response, "\n", " ")
+	normalizedResponse = strings.Join(strings.Fields(normalizedResponse), " ")
+
+	// Match tool calls with flexible whitespace handling
+	toolCallPattern := regexp.MustCompile(`<tool>\s*(\w+)\s*\(([^)]*)\)\s*</tool>`)
+	namedParamPattern := regexp.MustCompile(`(\w+)\s*=\s*"([^"]*)"`)
 	retryConfig := DefaultRetryConfig()
 
-	matches := toolCallPattern.FindAllStringSubmatch(response, -1)
+	// First try with the normalized response
+	matches := toolCallPattern.FindAllStringSubmatch(normalizedResponse, -1)
+
+	// If no matches found in normalized response, try the original response
+	if len(matches) == 0 {
+		matches = toolCallPattern.FindAllStringSubmatch(response, -1)
+	}
+
 	if len(matches) == 0 {
 		return response
 	}
@@ -218,48 +210,59 @@ func DetectAndExecuteToolCalls(response string) string {
 	for _, match := range matches {
 		toolName := match[1]
 		argStr := match[2]
-		
-		// Parse positional arguments from the string
-		args := ParseToolCallArgs(argStr)
 		argsMap := make(map[string]string)
 
-		// Map positional args to named args based on tool
-		switch toolName {
-		case "FileCreate", "FileEdit":
-			if len(args) > 0 {
-				argsMap["path"] = args[0]
+		// Check for named parameters first
+		namedParams := namedParamPattern.FindAllStringSubmatch(argStr, -1)
+		if len(namedParams) > 0 {
+			// Handle named parameters
+			for _, param := range namedParams {
+				if len(param) >= 3 {
+					argsMap[param[1]] = param[2]
+				}
 			}
-			if len(args) > 1 {
-				argsMap["content"] = args[1]
-			}
-		case "FileRead", "FileDelete":
-			if len(args) > 0 {
-				argsMap["path"] = args[0]
-			}
-		case "FileList":
-			if len(args) > 0 {
-				argsMap["directory"] = args[0]
-			}
-		case "CodeSearch":
-			if len(args) > 0 {
-				argsMap["query"] = args[0]
-			}
-			if len(args) > 1 {
-				argsMap["filePattern"] = args[1]
-			}
-		case "RepoMap":
-			if len(args) > 0 {
-				argsMap["path"] = args[0]
+		} else {
+			// Fall back to positional arguments
+			args := ParseToolCallArgs(argStr)
+			// Map positional args to named args based on tool
+			switch toolName {
+			case "File":
+				if len(args) > 0 {
+					argsMap["path"] = args[0]
+				}
+				if len(args) > 1 {
+					argsMap["content"] = args[1]
+				}
+			case "FileRead", "FileDelete":
+				if len(args) > 0 {
+					argsMap["path"] = args[0]
+				}
+			case "FileList":
+				if len(args) > 0 {
+					argsMap["directory"] = args[0]
+				}
+			case "CodeSearch":
+				if len(args) > 0 {
+					argsMap["query"] = args[0]
+				}
+				if len(args) > 1 {
+					argsMap["filePattern"] = args[1]
+				}
+			case "RepoMap":
+				if len(args) > 0 {
+					argsMap["path"] = args[0]
+				}
 			}
 		}
 
 		output, err := executeWithRetry(toolName, argsMap, retryConfig)
 		if err != nil {
-			output = fmt.Sprintf("Error executing %s: %v", toolName, err)
+			output = fmt.Sprintf("❌ Error: %v", err)
 		}
 
 		// Replace the original tool call with the result
-		result = strings.Replace(result, match[0], fmt.Sprintf("<tool_result>%s</tool_result>", output), 1)
+		replacement := fmt.Sprintf("<tool_result>%s</tool_result>", output)
+		result = strings.Replace(result, match[0], replacement, 1)
 	}
 
 	return result
@@ -267,10 +270,31 @@ func DetectAndExecuteToolCalls(response string) string {
 
 // ExtractToolName extracts the tool name from a response string.
 func ExtractToolName(response string) string {
-	toolCallPattern := regexp.MustCompile(`<tool>(\w+)\((?:[\s\S]*?)\)</tool>`)
+	if strings.TrimSpace(response) == "" {
+		return ""
+	}
+
+	// Try with the simplified pattern first (most common case)
+	toolCallPattern := regexp.MustCompile(`<tool>\s*(\w+)`)
 	match := toolCallPattern.FindStringSubmatch(response)
 	if len(match) > 1 {
 		return match[1]
 	}
+
+	// If no match, try with the more complex pattern
+	toolCallPattern = regexp.MustCompile(`<tool>\s*(\w+)\s*\([^)]*\)\s*</tool>`)
+	match = toolCallPattern.FindStringSubmatch(response)
+	if len(match) > 1 {
+		return match[1]
+	}
+
 	return ""
+}
+
+// truncateString is a helper to limit string length for logging
+func truncateString(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "..."
 }
