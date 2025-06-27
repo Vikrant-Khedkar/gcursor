@@ -59,6 +59,26 @@ func main() {
 			os.Exit(1)
 		}
 
+		// Check if this is a conversation
+		if strings.Contains(plan, "<conversation>Let's chat!</conversation>") {
+			// For conversations, go straight to synthesis
+			fmt.Println("\n✨ Preparing response...")
+			synthesisMessages := []api.Message{
+				{Role: "user", Content: prompt},
+				{Role: "assistant", Content: plan},
+			}
+
+			finalAnswer, _, err := api.SendMessagesToClaude(synthesisMessages, apiKey, config.SynthesizerSystemPrompt)
+			if err != nil {
+				fmt.Printf("❌ Error: %s\n", err)
+				os.Exit(1)
+			}
+
+			fmt.Println("\n🤖 Response:")
+			fmt.Println(finalAnswer)
+			return
+		}
+
 		// For single-step plans, execute directly.
 		if strings.Count(plan, "<tool>") == 1 {
 			fmt.Println("\n⚡️ Executing your request...")
