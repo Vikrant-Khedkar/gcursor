@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"github.com/vikrant/gcursor/pkg/api"
 	"github.com/vikrant/gcursor/pkg/config"
 	"github.com/vikrant/gcursor/pkg/tools"
+	"github.com/vikrant/gcursor/pkg/tracing"
 )
 
 // truncateString shortens a string to a maximum length, adding "..." if needed
@@ -23,7 +25,47 @@ func truncateString(s string, maxLen int) string {
 	return s[:maxLen]
 }
 
+// truncateContent handles interface{} content for truncation
+func truncateContent(content interface{}, maxLen int) string {
+	switch v := content.(type) {
+	case string:
+		return truncateString(v, maxLen)
+	case []interface{}:
+		// Handle multimodal content by showing text parts
+		var textParts []string
+		for _, item := range v {
+			if itemMap, ok := item.(map[string]interface{}); ok {
+				if itemType, ok := itemMap["type"].(string); ok && itemType == "text" {
+					if text, ok := itemMap["text"].(string); ok {
+						textParts = append(textParts, text)
+					}
+				} else if itemType == "image" {
+					textParts = append(textParts, "[Image]")
+				}
+			}
+		}
+		return truncateString(strings.Join(textParts, " "), maxLen)
+	default:
+		return truncateString(fmt.Sprintf("%v", content), maxLen)
+	}
+}
+
 func main() {
+	// Initialize LangSmith tracing
+	if err := tracing.InitGlobalTracer(); err != nil {
+		// Don't fail the application if tracing fails, just log the error
+		fmt.Printf("Warning: Failed to initialize LangSmith tracing: %v\n", err)
+	}
+	
+	// Ensure tracing is properly shut down when the application exits
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := tracing.ShutdownGlobalTracer(ctx); err != nil {
+			fmt.Printf("Warning: Failed to shutdown tracing: %v\n", err)
+		}
+	}()
+	
 	// Check if the program is being called as 'gg'
 	execPath, _ := os.Executable()
 	execName := filepath.Base(execPath)
@@ -48,16 +90,34 @@ func main() {
 			os.Exit(1)
 		}
 
+		// Create context for tracing
+		ctx := context.Background()
+
 		// --- Planner Step ---
 		fmt.Println("\n🧠 Planning your request...")
 		plannerMessages := []api.Message{
 			{Role: "user", Content: prompt},
 		}
-		plan, _, err := api.SendMessagesToClaude(plannerMessages, apiKey, config.PlannerSystemPrompt)
+		
+		// Try structured output first
+		planResponse, _, err := api.SendMessagesWithStructuredOutputAndContext(ctx, plannerMessages, apiKey, config.StructuredPlannerSystemPrompt, api.PlannerResponseSchema())
 		if err != nil {
-			fmt.Printf("❌ Error: %s\n", err)
-			os.Exit(1)
+			// Fallback to original planner if structured output fails
+			fmt.Println("📋 Using fallback planning...")
+			planResponse, _, err = api.SendMessagesToClaudeWithContext(ctx, plannerMessages, apiKey, config.PlannerSystemPrompt)
+			if err != nil {
+				fmt.Printf("❌ Error: %s\n", err)
+				os.Exit(1)
+			}
+		} else {
+			// Process structured response
+			processedPlan, err := api.ProcessStructuredPlannerResponse(planResponse)
+			if err == nil {
+				planResponse = processedPlan
+			}
 		}
+		
+		plan := planResponse
 
 		// Check if this is a conversation
 		if strings.Contains(plan, "<conversation>Let's chat!</conversation>") {
@@ -68,7 +128,7 @@ func main() {
 				{Role: "assistant", Content: plan},
 			}
 
-			finalAnswer, _, err := api.SendMessagesToClaude(synthesisMessages, apiKey, config.SynthesizerSystemPrompt)
+			finalAnswer, _, err := api.SendMessagesToClaudeWithContext(ctx, synthesisMessages, apiKey, config.SynthesizerSystemPrompt)
 			if err != nil {
 				fmt.Printf("❌ Error: %s\n", err)
 				os.Exit(1)
@@ -88,11 +148,11 @@ func main() {
 			fmt.Println("\n✨ Preparing response...")
 			synthesisMessages := []api.Message{
 				{Role: "user", Content: prompt},
-				{Role: "assistant", Content: plan},  // The tool call is the assistant's action
-				{Role: "user", Content: toolResult}, // The tool result is like a user response to the tool call
+				{Role: "assistant", Content: plan},                               // The tool call is the assistant's action
+				tools.CreateVisualContextMessage("user", toolResult), // The tool result with visual context support
 			}
 
-			finalAnswer, _, err := api.SendMessagesToClaude(synthesisMessages, apiKey, config.SynthesizerSystemPrompt)
+			finalAnswer, _, err := api.SendMessagesToClaudeWithContext(ctx, synthesisMessages, apiKey, config.SynthesizerSystemPrompt)
 			if err != nil {
 				fmt.Printf("❌ Error: %s\n", err)
 				os.Exit(1)
@@ -129,7 +189,7 @@ func main() {
 			}
 			fmt.Println()
 
-			response, _, err := api.SendMessagesToClaude(messages, apiKey, config.ExecutorSystemPrompt)
+			response, _, err := api.SendMessagesToClaudeWithContext(ctx, messages, apiKey, config.ExecutorSystemPrompt)
 			if err != nil {
 				fmt.Printf("❌ Error: %v\n", err)
 				os.Exit(1)
@@ -166,11 +226,8 @@ func main() {
 				fmt.Println("⚠️  No actions were executed")
 			}
 
-			// Add tool result to messages for context
-			messages = append(messages, api.Message{
-				Role:    "user",
-				Content: toolResult,
-			})
+			// Add tool result to messages for context (with visual context support)
+			messages = append(messages, tools.CreateVisualContextMessage("user", toolResult))
 
 			// Add a small delay between turns
 			time.Sleep(300 * time.Millisecond)
@@ -180,7 +237,7 @@ func main() {
 		fmt.Println("\n⚠️  Maximum steps reached. Here's what was completed:")
 		for _, msg := range messages {
 			if msg.Role == "assistant" {
-				fmt.Printf("🤖 %s\n", truncateString(msg.Content, 100))
+				fmt.Printf("🤖 %s\n", truncateContent(msg.Content, 100))
 			}
 		}
 	} else {

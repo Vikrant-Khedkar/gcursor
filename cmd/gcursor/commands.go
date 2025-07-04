@@ -428,8 +428,8 @@ func handlePrompt(prompt string, apiKey string) {
 		// Process the response for tool calls
 		toolResult := tools.DetectAndExecuteToolCalls(response)
 
-		// Add tool result to messages
-		messages = append(messages, api.Message{Role: "user", Content: toolResult})
+		// Add tool result to messages (with visual context support)
+		messages = append(messages, tools.CreateVisualContextMessage("user", toolResult))
 
 		// If no tool was called, we are done (or something went wrong)
 		if toolResult == response {

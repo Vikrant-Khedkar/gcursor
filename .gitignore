@@ -28,3 +28,11 @@ go.work
 
 # Binary output directory
 bin/
+
+# Environment files with sensitive data
+.env
+.env.local
+.env.production
+
+# Configuration files with API keys
+apikey.txt
