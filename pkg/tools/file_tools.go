@@ -144,13 +144,13 @@ func executeWithRetry(toolName string, args map[string]string, config RetryConfi
 // executeWithRetryAndContext executes a tool function with retry mechanism and context for tracing
 func executeWithRetryAndContext(ctx context.Context, toolName string, args map[string]string, config RetryConfig) (string, error) {
 	tracer := tracing.GetGlobalTracer()
-	
+
 	// Start tool span for tracing
 	ctx, span := tracer.StartToolSpan(ctx, toolName,
 		attribute.String("tool.retry_config.max_retries", fmt.Sprintf("%d", config.MaxRetries)),
 	)
 	defer span.End()
-	
+
 	// Add tool arguments to span
 	if tracer.IsEnabled() {
 		for key, value := range args {
@@ -160,7 +160,7 @@ func executeWithRetryAndContext(ctx context.Context, toolName string, args map[s
 			)
 		}
 	}
-	
+
 	var output string
 	var lastErr error
 	waitTime := config.InitialWait
@@ -189,13 +189,13 @@ func executeWithRetryAndContext(ctx context.Context, toolName string, args map[s
 				path = p
 			}
 			output, err = RepoMapTool(path)
-		case "MouseClick", "MouseMove", "MouseScroll", "KeyboardType", "KeyboardKey", 
-			 "ScreenCapture", "ScreenFullCapture", "ScreenSize", "MouseLocation", "GetPixelColor",
-			 "LaunchApplication", "FindWindow", "ActivateWindow", "ClipboardCopy", "ClipboardPaste", 
-			 "ClipboardGet", "DragDrop", "Wait", "FindImage", "ClickImage", "GetActiveWindow",
-			 "MinimizeWindow", "MaximizeWindow", "GetDesktopContext", "GetDesktopContextCompact", 
-			 "GetRegionContext", "InteractWithApp", "SmartClick", "TypeInActiveApp", "OpenUrlInBrowser", 
-			 "LaunchDesktopApp", "AnalyzeAndPlanNextStep", "ExecuteSequentialStep":
+		case "MouseClick", "MouseMove", "MouseScroll", "KeyboardType", "KeyboardKey",
+			"ScreenCapture", "ScreenFullCapture", "ScreenSize", "MouseLocation", "GetPixelColor",
+			"LaunchApplication", "FindWindow", "ActivateWindow", "ClipboardCopy", "ClipboardPaste",
+			"ClipboardGet", "DragDrop", "Wait", "FindImage", "ClickImage", "GetActiveWindow",
+			"MinimizeWindow", "MaximizeWindow", "GetDesktopContext", "GetDesktopContextCompact",
+			"GetRegionContext", "InteractWithApp", "SmartClick", "TypeInActiveApp", "OpenUrlInBrowser",
+			"LaunchDesktopApp", "AnalyzeAndPlanNextStep", "ExecuteSequentialStep", "MessageContact", "VisualTaskExecutor":
 			output, err = ExecuteDesktopTool(toolName, args)
 		default:
 			return "", fmt.Errorf("unknown tool: %s", toolName)
@@ -211,7 +211,7 @@ func executeWithRetryAndContext(ctx context.Context, toolName string, args map[s
 		}
 
 		lastErr = err
-		
+
 		// Record tool error
 		tracer.RecordEvent(span, "tool_error",
 			attribute.Int("attempt.number", attempt+1),
@@ -239,7 +239,7 @@ func executeWithRetryAndContext(ctx context.Context, toolName string, args map[s
 	// Tool execution failed after all retries
 	tracer.AddToolAttributes(span, toolName, false, lastErr.Error())
 	span.RecordError(lastErr)
-	
+
 	return "", fmt.Errorf("failed after %d retries: %v", config.MaxRetries, lastErr)
 }
 
@@ -259,12 +259,12 @@ func ExtractImageFromContext(toolResult string) (string, string) {
 // CreateVisualContextMessage creates a message with visual context if image data is present
 func CreateVisualContextMessage(role, content string) api.Message {
 	textContent, imageBase64 := ExtractImageFromContext(content)
-	
+
 	if imageBase64 != "" {
 		// Create multimodal message with both text and image
 		return api.CreateMultiModalMessage(role, textContent, imageBase64)
 	}
-	
+
 	// Create regular text message
 	return api.CreateTextMessage(role, textContent)
 }
@@ -482,6 +482,20 @@ func DetectAndExecuteToolCalls(response string) string {
 				}
 				if len(args) > 2 {
 					argsMap["target"] = args[2]
+				}
+			case "MessageContact":
+				if len(args) > 0 {
+					argsMap["appName"] = args[0]
+				}
+				if len(args) > 1 {
+					argsMap["contactName"] = args[1]
+				}
+				if len(args) > 2 {
+					argsMap["message"] = args[2]
+				}
+			case "VisualTaskExecutor":
+				if len(args) > 0 {
+					argsMap["taskDescription"] = args[0]
 				}
 			}
 		}

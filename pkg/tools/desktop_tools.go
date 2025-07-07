@@ -21,15 +21,15 @@ func MouseClickTool(x, y int, button string) (string, error) {
 		"center": true,
 		"middle": true,
 	}
-	
+
 	if !validButtons[strings.ToLower(button)] {
 		return "", fmt.Errorf("invalid button type: %s. Valid types: left, right, center, middle", button)
 	}
-	
+
 	// Move to position and click
 	robotgo.Move(x, y)
 	robotgo.Click(strings.ToLower(button))
-	
+
 	return fmt.Sprintf("Mouse clicked at (%d, %d) with %s button", x, y, button), nil
 }
 
@@ -47,11 +47,11 @@ func MouseScrollTool(direction string, amount int) (string, error) {
 		"left":  true,
 		"right": true,
 	}
-	
+
 	if !validDirections[strings.ToLower(direction)] {
 		return "", fmt.Errorf("invalid direction: %s. Valid directions: up, down, left, right", direction)
 	}
-	
+
 	// Convert direction to scroll parameters
 	var x, y int
 	switch strings.ToLower(direction) {
@@ -64,7 +64,7 @@ func MouseScrollTool(direction string, amount int) (string, error) {
 	case "right":
 		x = amount
 	}
-	
+
 	robotgo.Scroll(x, y)
 	return fmt.Sprintf("Scrolled %s by %d units", direction, amount), nil
 }
@@ -81,13 +81,13 @@ func KeyboardKeyTool(key string, modifiers ...string) (string, error) {
 		robotgo.KeyTap(key)
 		return fmt.Sprintf("Pressed key: %s", key), nil
 	}
-	
+
 	// Handle key combinations - convert []string to []interface{}
 	modifierInterfaces := make([]interface{}, len(modifiers))
 	for i, mod := range modifiers {
 		modifierInterfaces[i] = mod
 	}
-	
+
 	robotgo.KeyTap(key, modifierInterfaces...)
 	return fmt.Sprintf("Pressed key combination: %s + %s", strings.Join(modifiers, " + "), key), nil
 }
@@ -97,14 +97,14 @@ func ScreenCaptureTool(x, y, width, height int, filename string) (string, error)
 	// Capture the specified area
 	bit := robotgo.CaptureScreen(x, y, width, height)
 	defer robotgo.FreeBitmap(bit)
-	
+
 	// Convert to image and save
 	img := robotgo.ToImage(bit)
 	err := robotgo.SavePng(img, filename)
 	if err != nil {
 		return "", fmt.Errorf("failed to save screenshot: %v", err)
 	}
-	
+
 	return fmt.Sprintf("Screenshot saved to %s (area: %d,%d %dx%d)", filename, x, y, width, height), nil
 }
 
@@ -112,18 +112,18 @@ func ScreenCaptureTool(x, y, width, height int, filename string) (string, error)
 func ScreenFullCaptureTool(filename string) (string, error) {
 	// Get screen size
 	sx, sy := robotgo.GetScreenSize()
-	
+
 	// Capture full screen
 	bit := robotgo.CaptureScreen(0, 0, sx, sy)
 	defer robotgo.FreeBitmap(bit)
-	
+
 	// Convert to image and save
 	img := robotgo.ToImage(bit)
 	err := robotgo.SavePng(img, filename)
 	if err != nil {
 		return "", fmt.Errorf("failed to save full screenshot: %v", err)
 	}
-	
+
 	return fmt.Sprintf("Full screenshot saved to %s (%dx%d)", filename, sx, sy), nil
 }
 
@@ -150,7 +150,7 @@ func LaunchApplicationTool(appName string) (string, error) {
 	// Create a mapping of common app names to their exact desktop app names
 	desktopAppNames := map[string]string{
 		"whatsapp":   "WhatsApp",
-		"chrome":     "Google Chrome", 
+		"chrome":     "Google Chrome",
 		"firefox":    "Firefox",
 		"safari":     "Safari",
 		"slack":      "Slack",
@@ -172,10 +172,10 @@ func LaunchApplicationTool(appName string) (string, error) {
 		"messages":   "Messages",
 		"facetime":   "FaceTime",
 	}
-	
+
 	// Normalize the app name (lowercase for lookup)
 	normalizedName := strings.ToLower(appName)
-	
+
 	// Use the exact desktop app name if we have a mapping
 	var targetAppName string
 	if exactName, exists := desktopAppNames[normalizedName]; exists {
@@ -184,21 +184,21 @@ func LaunchApplicationTool(appName string) (string, error) {
 		// Fall back to the original name (capitalize first letter)
 		targetAppName = strings.Title(strings.ToLower(appName))
 	}
-	
+
 	var cmd *exec.Cmd
-	
+
 	// Use open -a to launch the specific desktop application
 	cmd = exec.Command("open", "-a", targetAppName)
-	
+
 	err := cmd.Start()
 	if err != nil {
 		// If the exact name fails, try some variations
 		variations := []string{
-			appName,                    // Original input
-			strings.Title(appName),     // Title case
-			strings.ToUpper(appName),   // Upper case
+			appName,                  // Original input
+			strings.Title(appName),   // Title case
+			strings.ToUpper(appName), // Upper case
 		}
-		
+
 		var lastErr error
 		for _, variation := range variations {
 			cmd = exec.Command("open", "-a", variation)
@@ -210,15 +210,15 @@ func LaunchApplicationTool(appName string) (string, error) {
 				lastErr = err
 			}
 		}
-		
+
 		if lastErr != nil {
 			return "", fmt.Errorf("failed to launch application %s (tried %s): %v", appName, targetAppName, lastErr)
 		}
 	}
-	
+
 	// Wait a moment for the application to start
 	time.Sleep(2 * time.Second)
-	
+
 	return fmt.Sprintf("Launched desktop application: %s", targetAppName), nil
 }
 
@@ -228,15 +228,15 @@ func FindWindowTool(title string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to find window: %v", err)
 	}
-	
+
 	if len(pids) == 0 {
 		return "", fmt.Errorf("no window found with title containing: %s", title)
 	}
-	
+
 	// Get the first matching window
 	pid := pids[0]
 	x, y, w, h := robotgo.GetBounds(pid)
-	
+
 	return fmt.Sprintf("Found window '%s' (PID: %d) at position (%d, %d) with size %dx%d", title, pid, x, y, w, h), nil
 }
 
@@ -246,18 +246,18 @@ func ActivateWindowTool(title string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to find window: %v", err)
 	}
-	
+
 	if len(pids) == 0 {
 		return "", fmt.Errorf("no window found with title containing: %s", title)
 	}
-	
+
 	// Activate the first matching window
 	pid := pids[0]
 	err = robotgo.ActivePid(pid)
 	if err != nil {
 		return "", fmt.Errorf("failed to activate window: %v", err)
 	}
-	
+
 	return fmt.Sprintf("Activated window: %s (PID: %d)", title, pid), nil
 }
 
@@ -273,7 +273,7 @@ func ClipboardPasteTool() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to read clipboard: %v", err)
 	}
-	
+
 	robotgo.TypeStr(text)
 	return fmt.Sprintf("Pasted from clipboard: %s", text), nil
 }
@@ -284,7 +284,7 @@ func ClipboardGetTool() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to read clipboard: %v", err)
 	}
-	
+
 	return fmt.Sprintf("Clipboard content: %s", text), nil
 }
 
@@ -293,10 +293,10 @@ func DragDropTool(fromX, fromY, toX, toY int) (string, error) {
 	// Move to start position
 	robotgo.Move(fromX, fromY)
 	time.Sleep(100 * time.Millisecond)
-	
+
 	// Start drag
 	robotgo.DragSmooth(toX, toY)
-	
+
 	return fmt.Sprintf("Dragged from (%d, %d) to (%d, %d)", fromX, fromY, toX, toY), nil
 }
 
@@ -326,7 +326,7 @@ func GetActiveWindowTool() (string, error) {
 	pid := robotgo.GetPid()
 	title := robotgo.GetTitle()
 	x, y, w, h := robotgo.GetBounds(pid)
-	
+
 	return fmt.Sprintf("Active window: '%s' (PID: %d) at (%d, %d) size %dx%d", title, pid, x, y, w, h), nil
 }
 
@@ -336,15 +336,15 @@ func MinimizeWindowTool(title string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to find window: %v", err)
 	}
-	
+
 	if len(pids) == 0 {
 		return "", fmt.Errorf("no window found with title containing: %s", title)
 	}
-	
+
 	// Minimize the first matching window
 	pid := pids[0]
 	robotgo.MinWindow(pid)
-	
+
 	return fmt.Sprintf("Minimized window: %s (PID: %d)", title, pid), nil
 }
 
@@ -354,15 +354,15 @@ func MaximizeWindowTool(title string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to find window: %v", err)
 	}
-	
+
 	if len(pids) == 0 {
 		return "", fmt.Errorf("no window found with title containing: %s", title)
 	}
-	
+
 	// Maximize the first matching window
 	pid := pids[0]
 	robotgo.MaxWindow(pid)
-	
+
 	return fmt.Sprintf("Maximized window: %s (PID: %d)", title, pid), nil
 }
 
@@ -372,7 +372,7 @@ func GetDesktopContextTool() (string, error) {
 	sx, sy := robotgo.GetScreenSize()
 	bit := robotgo.CaptureScreen(0, 0, sx, sy)
 	defer robotgo.FreeBitmap(bit)
-	
+
 	// Convert to image and save temporarily
 	img := robotgo.ToImage(bit)
 	tempFile := "/tmp/gcursor_context.png"
@@ -380,24 +380,24 @@ func GetDesktopContextTool() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to save context screenshot: %v", err)
 	}
-	
+
 	// Read image and encode to base64
 	imageData, err := ioutil.ReadFile(tempFile)
 	if err != nil {
 		return "", fmt.Errorf("failed to read context screenshot: %v", err)
 	}
-	
+
 	imageBase64 := base64.StdEncoding.EncodeToString(imageData)
-	
+
 	// Get current context information
 	mouseX, mouseY := robotgo.Location()
 	activePid := robotgo.GetPid()
 	activeTitle := robotgo.GetTitle()
 	clipboardText, _ := robotgo.ReadAll()
-	
+
 	// Get active window bounds
 	winX, winY, winW, winH := robotgo.GetBounds(activePid)
-	
+
 	// Create structured context
 	context := fmt.Sprintf(`DESKTOP_CONTEXT:
 Screen Size: %dx%d
@@ -406,9 +406,9 @@ Active Window: "%s" (PID: %d)
 Active Window Bounds: (%d, %d) %dx%d
 Clipboard Content: "%s"
 Screenshot: data:image/png;base64,%s`,
-		sx, sy, mouseX, mouseY, activeTitle, activePid, 
+		sx, sy, mouseX, mouseY, activeTitle, activePid,
 		winX, winY, winW, winH, clipboardText, imageBase64)
-	
+
 	return context, nil
 }
 
@@ -420,10 +420,10 @@ func GetDesktopContextCompactTool() (string, error) {
 	activePid := robotgo.GetPid()
 	activeTitle := robotgo.GetTitle()
 	clipboardText, _ := robotgo.ReadAll()
-	
+
 	// Get active window bounds
 	winX, winY, winW, winH := robotgo.GetBounds(activePid)
-	
+
 	// Create compact context
 	context := fmt.Sprintf(`DESKTOP_CONTEXT_COMPACT:
 Screen Size: %dx%d
@@ -431,9 +431,9 @@ Mouse Position: (%d, %d)
 Active Window: "%s" (PID: %d)
 Active Window Bounds: (%d, %d) %dx%d
 Clipboard Content: "%s"`,
-		sx, sy, mouseX, mouseY, activeTitle, activePid, 
+		sx, sy, mouseX, mouseY, activeTitle, activePid,
 		winX, winY, winW, winH, clipboardText)
-	
+
 	return context, nil
 }
 
@@ -442,7 +442,7 @@ func GetRegionContextTool(x, y, width, height int) (string, error) {
 	// Capture specified region
 	bit := robotgo.CaptureScreen(x, y, width, height)
 	defer robotgo.FreeBitmap(bit)
-	
+
 	// Convert to image and save temporarily
 	img := robotgo.ToImage(bit)
 	tempFile := "/tmp/gcursor_region_context.png"
@@ -450,20 +450,20 @@ func GetRegionContextTool(x, y, width, height int) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to save region screenshot: %v", err)
 	}
-	
+
 	// Read image and encode to base64
 	imageData, err := ioutil.ReadFile(tempFile)
 	if err != nil {
 		return "", fmt.Errorf("failed to read region screenshot: %v", err)
 	}
-	
+
 	imageBase64 := base64.StdEncoding.EncodeToString(imageData)
-	
+
 	// Get current context information
 	mouseX, mouseY := robotgo.Location()
 	activePid := robotgo.GetPid()
 	activeTitle := robotgo.GetTitle()
-	
+
 	// Create structured context
 	context := fmt.Sprintf(`REGION_CONTEXT:
 Captured Region: (%d, %d) %dx%d
@@ -471,7 +471,7 @@ Mouse Position: (%d, %d)
 Active Window: "%s" (PID: %d)
 Screenshot: data:image/png;base64,%s`,
 		x, y, width, height, mouseX, mouseY, activeTitle, activePid, imageBase64)
-	
+
 	return context, nil
 }
 
@@ -485,27 +485,27 @@ func InteractWithAppTool(appName, action string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("failed to launch %s: %v", appName, err)
 		}
-		
+
 		// Wait for app to launch
 		time.Sleep(2 * time.Second)
-		
+
 		// Try to activate again
 		activateResult, err = ActivateWindowTool(appName)
 		if err != nil {
 			return "", fmt.Errorf("launched %s but failed to activate: %v", appName, err)
 		}
 	}
-	
+
 	// Give the app time to become active
 	time.Sleep(1 * time.Second)
-	
+
 	// Capture current state for AI analysis
 	contextResult, err := GetDesktopContextTool()
 	if err != nil {
 		return fmt.Sprintf("Activated %s but failed to capture context: %v", appName, err), nil
 	}
-	
-	return fmt.Sprintf("Successfully activated %s. %s\n\nNEXT_ACTION_NEEDED: %s\n\nCURRENT_SCREEN_STATE:\n%s\n\nPLANNING_INSTRUCTION: Analyze the screen and determine the FIRST step needed to accomplish '%s'. This might require finding a search box, clicking a specific button, or navigating to a different section before proceeding.", 
+
+	return fmt.Sprintf("Successfully activated %s. %s\n\nNEXT_ACTION_NEEDED: %s\n\nCURRENT_SCREEN_STATE:\n%s\n\nPLANNING_INSTRUCTION: Analyze the screen and determine the FIRST step needed to accomplish '%s'. This might require finding a search box, clicking a specific button, or navigating to a different section before proceeding.",
 		appName, activateResult, action, contextResult, action), nil
 }
 
@@ -516,9 +516,9 @@ func SmartClickTool(targetDescription string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to capture desktop context: %v", err)
 	}
-	
+
 	// Return context for AI to analyze and determine click coordinates
-	return fmt.Sprintf("SMART_CLICK_REQUEST('%s'):\n%s\n\nPlease analyze the screenshot and provide specific click coordinates for: %s", 
+	return fmt.Sprintf("SMART_CLICK_REQUEST('%s'):\n%s\n\nPlease analyze the screenshot and provide specific click coordinates for: %s",
 		targetDescription, contextResult, targetDescription), nil
 }
 
@@ -526,28 +526,28 @@ func SmartClickTool(targetDescription string) (string, error) {
 func TypeInActiveAppTool(text string) (string, error) {
 	// Get current active window info
 	activeTitle := robotgo.GetTitle()
-	
+
 	// Type the text
 	robotgo.TypeStr(text)
-	
+
 	return fmt.Sprintf("Typed '%s' in active window: %s", text, activeTitle), nil
 }
 
 // OpenUrlInBrowserTool opens a URL in the default browser
 func OpenUrlInBrowserTool(url string) (string, error) {
 	var cmd *exec.Cmd
-	
+
 	// Use open command on macOS to open URL in default browser
 	cmd = exec.Command("open", url)
-	
+
 	err := cmd.Start()
 	if err != nil {
 		return "", fmt.Errorf("failed to open URL %s: %v", url, err)
 	}
-	
+
 	// Wait a moment for browser to start
 	time.Sleep(2 * time.Second)
-	
+
 	return fmt.Sprintf("Opened URL: %s in default browser", url), nil
 }
 
@@ -558,8 +558,8 @@ func AnalyzeAndPlanNextStepTool(currentGoal string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to capture desktop context: %v", err)
 	}
-	
-	return fmt.Sprintf("WORKFLOW_ANALYSIS_REQUEST:\nGOAL: %s\n\n%s\n\nINSTRUCTIONS: Based on the screenshot, determine the NEXT SPECIFIC ACTION needed to accomplish the goal. Provide:\n1. The exact UI element to interact with\n2. The specific coordinates or description\n3. The type of action (click, type, scroll, etc.)\n4. What this step accomplishes toward the goal\n\nIf the goal requires multiple steps (like finding a contact), identify just the FIRST step needed.", 
+
+	return fmt.Sprintf("WORKFLOW_ANALYSIS_REQUEST:\nGOAL: %s\n\n%s\n\nINSTRUCTIONS: Based on the screenshot, determine the NEXT SPECIFIC ACTION needed to accomplish the goal. Provide:\n1. The exact UI element to interact with\n2. The specific coordinates or description\n3. The type of action (click, type, scroll, etc.)\n4. What this step accomplishes toward the goal\n\nIf the goal requires multiple steps (like finding a contact), identify just the FIRST step needed.",
 		currentGoal, contextResult), nil
 }
 
@@ -567,7 +567,7 @@ func AnalyzeAndPlanNextStepTool(currentGoal string) (string, error) {
 func ExecuteSequentialStepTool(stepDescription, actionType, target string) (string, error) {
 	var result string
 	var err error
-	
+
 	switch strings.ToLower(actionType) {
 	case "click":
 		result, err = SmartClickTool(target)
@@ -597,21 +597,21 @@ func ExecuteSequentialStepTool(stepDescription, actionType, target string) (stri
 	default:
 		return "", fmt.Errorf("unknown action type: %s", actionType)
 	}
-	
+
 	if err != nil {
 		return "", fmt.Errorf("failed to execute step '%s': %v", stepDescription, err)
 	}
-	
+
 	// Wait for UI to update
 	time.Sleep(500 * time.Millisecond)
-	
+
 	// Capture new state after action
 	newContextResult, err := GetDesktopContextTool()
 	if err != nil {
 		return fmt.Sprintf("Executed step '%s': %s\nFailed to capture new state: %v", stepDescription, result, err), nil
 	}
-	
-	return fmt.Sprintf("STEP_COMPLETED: %s\nACTION_RESULT: %s\n\nNEW_SCREEN_STATE:\n%s\n\nNext, analyze if the goal is complete or if another step is needed.", 
+
+	return fmt.Sprintf("STEP_COMPLETED: %s\nACTION_RESULT: %s\n\nNEW_SCREEN_STATE:\n%s\n\nNext, analyze if the goal is complete or if another step is needed.",
 		stepDescription, result, newContextResult), nil
 }
 
@@ -620,7 +620,7 @@ func LaunchDesktopAppTool(appName string) (string, error) {
 	// Force desktop app launch by checking if app is installed first
 	checkCmd := exec.Command("mdfind", fmt.Sprintf("kMDItemKind == 'Application' && kMDItemDisplayName == '%s'", appName))
 	output, err := checkCmd.Output()
-	
+
 	if err == nil && len(output) > 0 {
 		// App found, launch it directly
 		cmd := exec.Command("open", "-a", appName)
@@ -631,15 +631,41 @@ func LaunchDesktopAppTool(appName string) (string, error) {
 		time.Sleep(2 * time.Second)
 		return fmt.Sprintf("Launched desktop application: %s", appName), nil
 	}
-	
+
 	// Fall back to the enhanced launch logic
 	return LaunchApplicationTool(appName)
+}
+
+// VisualTaskExecutorTool handles any visual task using AI-powered screen analysis
+func VisualTaskExecutorTool(taskDescription string) (string, error) {
+	// Step 1: Capture current desktop state for AI analysis
+	contextResult, err := GetDesktopContextTool()
+	if err != nil {
+		return "", fmt.Errorf("failed to capture desktop context: %v", err)
+	}
+
+	// Step 2: Analyze screen and plan the approach for the given task
+	analysisResult, err := AnalyzeAndPlanNextStepTool(taskDescription)
+	if err != nil {
+		return "", fmt.Errorf("failed to analyze screen for task '%s': %v", taskDescription, err)
+	}
+
+	// Return the analysis and context for the AI to process and execute next steps
+	return fmt.Sprintf("VISUAL_TASK_ANALYSIS: %s\n\nCURRENT_DESKTOP_STATE:\n%s\n\nNEXT_STEP_ANALYSIS:\n%s\n\nINSTRUCTIONS: The AI should now analyze the visual context and execute the necessary steps using available tools like SmartClick, TypeInActiveApp, KeyboardKey, MouseClick, etc. to complete the task: '%s'",
+		taskDescription, contextResult, analysisResult, taskDescription), nil
+}
+
+// MessageContactTool handles the entire workflow of messaging a contact in an app like WhatsApp
+func MessageContactTool(appName, contactName, message string) (string, error) {
+	// Use the universal visual task executor for messaging
+	taskDescription := fmt.Sprintf("Open %s, find contact '%s', and send message '%s'", appName, contactName, message)
+	return VisualTaskExecutorTool(taskDescription)
 }
 
 // parseDesktopArgs parses string arguments to appropriate types for desktop tools
 func parseDesktopArgs(args map[string]string, toolName string) (map[string]interface{}, error) {
 	result := make(map[string]interface{})
-	
+
 	for k, v := range args {
 		switch k {
 		case "x", "y", "width", "height", "amount", "fromX", "fromY", "toX", "toY":
@@ -656,7 +682,7 @@ func parseDesktopArgs(args map[string]string, toolName string) (map[string]inter
 				return nil, fmt.Errorf("invalid float value for %s: %s", k, v)
 			}
 			result[k] = val
-		case "button", "direction", "key", "text", "filename", "appName", "title", "imagePath", "action", "targetDescription", "url", "currentGoal", "stepDescription", "actionType", "target":
+		case "button", "direction", "key", "text", "filename", "appName", "title", "imagePath", "action", "targetDescription", "url", "currentGoal", "stepDescription", "actionType", "target", "taskDescription", "contactName", "message":
 			// Keep as string
 			result[k] = v
 		case "modifiers":
@@ -670,7 +696,7 @@ func parseDesktopArgs(args map[string]string, toolName string) (map[string]inter
 			result[k] = v
 		}
 	}
-	
+
 	return result, nil
 }
 
@@ -680,244 +706,261 @@ func ExecuteDesktopTool(toolName string, args map[string]string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	
+
 	switch toolName {
 	case "MouseClick":
 		x, ok1 := parsedArgs["x"].(int)
 		y, ok2 := parsedArgs["y"].(int)
 		button, ok3 := parsedArgs["button"].(string)
-		
+
 		if !ok1 || !ok2 || !ok3 {
 			return "", fmt.Errorf("MouseClick requires x, y (int) and button (string) parameters")
 		}
 		return MouseClickTool(x, y, button)
-		
+
 	case "MouseMove":
 		x, ok1 := parsedArgs["x"].(int)
 		y, ok2 := parsedArgs["y"].(int)
-		
+
 		if !ok1 || !ok2 {
 			return "", fmt.Errorf("MouseMove requires x and y (int) parameters")
 		}
 		return MouseMoveTool(x, y)
-		
+
 	case "MouseScroll":
 		direction, ok1 := parsedArgs["direction"].(string)
 		amount, ok2 := parsedArgs["amount"].(int)
-		
+
 		if !ok1 || !ok2 {
 			return "", fmt.Errorf("MouseScroll requires direction (string) and amount (int) parameters")
 		}
 		return MouseScrollTool(direction, amount)
-		
+
 	case "KeyboardType":
 		text, ok := parsedArgs["text"].(string)
 		if !ok {
 			return "", fmt.Errorf("KeyboardType requires text (string) parameter")
 		}
 		return KeyboardTypeTool(text)
-		
+
 	case "KeyboardKey":
 		key, ok1 := parsedArgs["key"].(string)
 		if !ok1 {
 			return "", fmt.Errorf("KeyboardKey requires key (string) parameter")
 		}
-		
+
 		modifiers, ok2 := parsedArgs["modifiers"].([]string)
 		if !ok2 {
 			modifiers = []string{}
 		}
-		
+
 		return KeyboardKeyTool(key, modifiers...)
-		
+
 	case "ScreenCapture":
 		x, ok1 := parsedArgs["x"].(int)
 		y, ok2 := parsedArgs["y"].(int)
 		width, ok3 := parsedArgs["width"].(int)
 		height, ok4 := parsedArgs["height"].(int)
 		filename, ok5 := parsedArgs["filename"].(string)
-		
+
 		if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
 			return "", fmt.Errorf("ScreenCapture requires x, y, width, height (int) and filename (string) parameters")
 		}
 		return ScreenCaptureTool(x, y, width, height, filename)
-		
+
 	case "ScreenFullCapture":
 		filename, ok := parsedArgs["filename"].(string)
 		if !ok {
 			return "", fmt.Errorf("ScreenFullCapture requires filename (string) parameter")
 		}
 		return ScreenFullCaptureTool(filename)
-		
+
 	case "ScreenSize":
 		return ScreenSizeTool()
-		
+
 	case "MouseLocation":
 		return MouseLocationTool()
-		
+
 	case "GetPixelColor":
 		x, ok1 := parsedArgs["x"].(int)
 		y, ok2 := parsedArgs["y"].(int)
-		
+
 		if !ok1 || !ok2 {
 			return "", fmt.Errorf("GetPixelColor requires x and y (int) parameters")
 		}
 		return GetPixelColorTool(x, y)
-		
+
 	case "LaunchApplication":
 		appName, ok := parsedArgs["appName"].(string)
 		if !ok {
 			return "", fmt.Errorf("LaunchApplication requires appName (string) parameter")
 		}
 		return LaunchApplicationTool(appName)
-		
+
 	case "FindWindow":
 		title, ok := parsedArgs["title"].(string)
 		if !ok {
 			return "", fmt.Errorf("FindWindow requires title (string) parameter")
 		}
 		return FindWindowTool(title)
-		
+
 	case "ActivateWindow":
 		title, ok := parsedArgs["title"].(string)
 		if !ok {
 			return "", fmt.Errorf("ActivateWindow requires title (string) parameter")
 		}
 		return ActivateWindowTool(title)
-		
+
 	case "ClipboardCopy":
 		text, ok := parsedArgs["text"].(string)
 		if !ok {
 			return "", fmt.Errorf("ClipboardCopy requires text (string) parameter")
 		}
 		return ClipboardCopyTool(text)
-		
+
 	case "ClipboardPaste":
 		return ClipboardPasteTool()
-		
+
 	case "ClipboardGet":
 		return ClipboardGetTool()
-		
+
 	case "DragDrop":
 		fromX, ok1 := parsedArgs["fromX"].(int)
 		fromY, ok2 := parsedArgs["fromY"].(int)
 		toX, ok3 := parsedArgs["toX"].(int)
 		toY, ok4 := parsedArgs["toY"].(int)
-		
+
 		if !ok1 || !ok2 || !ok3 || !ok4 {
 			return "", fmt.Errorf("DragDrop requires fromX, fromY, toX, toY (int) parameters")
 		}
 		return DragDropTool(fromX, fromY, toX, toY)
-		
+
 	case "Wait":
 		seconds, ok := parsedArgs["seconds"].(float64)
 		if !ok {
 			return "", fmt.Errorf("Wait requires seconds (float) parameter")
 		}
 		return WaitTool(seconds)
-		
+
 	case "FindImage":
 		imagePath, ok := parsedArgs["imagePath"].(string)
 		if !ok {
 			return "", fmt.Errorf("FindImage requires imagePath (string) parameter")
 		}
 		return FindImageTool(imagePath)
-		
+
 	case "ClickImage":
 		imagePath, ok := parsedArgs["imagePath"].(string)
 		if !ok {
 			return "", fmt.Errorf("ClickImage requires imagePath (string) parameter")
 		}
 		return ClickImageTool(imagePath)
-		
+
 	case "GetActiveWindow":
 		return GetActiveWindowTool()
-		
+
 	case "MinimizeWindow":
 		title, ok := parsedArgs["title"].(string)
 		if !ok {
 			return "", fmt.Errorf("MinimizeWindow requires title (string) parameter")
 		}
 		return MinimizeWindowTool(title)
-		
+
 	case "MaximizeWindow":
 		title, ok := parsedArgs["title"].(string)
 		if !ok {
 			return "", fmt.Errorf("MaximizeWindow requires title (string) parameter")
 		}
 		return MaximizeWindowTool(title)
-		
+
 	case "GetDesktopContext":
 		return GetDesktopContextTool()
-		
+
 	case "GetDesktopContextCompact":
 		return GetDesktopContextCompactTool()
-		
+
 	case "GetRegionContext":
 		x, ok1 := parsedArgs["x"].(int)
 		y, ok2 := parsedArgs["y"].(int)
 		width, ok3 := parsedArgs["width"].(int)
 		height, ok4 := parsedArgs["height"].(int)
-		
+
 		if !ok1 || !ok2 || !ok3 || !ok4 {
 			return "", fmt.Errorf("GetRegionContext requires x, y, width, height (int) parameters")
 		}
 		return GetRegionContextTool(x, y, width, height)
-		
+
 	case "InteractWithApp":
 		appName, ok1 := parsedArgs["appName"].(string)
 		action, ok2 := parsedArgs["action"].(string)
-		
+
 		if !ok1 || !ok2 {
 			return "", fmt.Errorf("InteractWithApp requires appName and action (string) parameters")
 		}
 		return InteractWithAppTool(appName, action)
-		
+
 	case "SmartClick":
 		targetDescription, ok := parsedArgs["targetDescription"].(string)
 		if !ok {
 			return "", fmt.Errorf("SmartClick requires targetDescription (string) parameter")
 		}
 		return SmartClickTool(targetDescription)
-		
+
 	case "TypeInActiveApp":
 		text, ok := parsedArgs["text"].(string)
 		if !ok {
 			return "", fmt.Errorf("TypeInActiveApp requires text (string) parameter")
 		}
 		return TypeInActiveAppTool(text)
-		
+
 	case "OpenUrlInBrowser":
 		url, ok := parsedArgs["url"].(string)
 		if !ok {
 			return "", fmt.Errorf("OpenUrlInBrowser requires url (string) parameter")
 		}
 		return OpenUrlInBrowserTool(url)
-		
+
 	case "LaunchDesktopApp":
 		appName, ok := parsedArgs["appName"].(string)
 		if !ok {
 			return "", fmt.Errorf("LaunchDesktopApp requires appName (string) parameter")
 		}
 		return LaunchDesktopAppTool(appName)
-		
+
 	case "AnalyzeAndPlanNextStep":
 		currentGoal, ok := parsedArgs["currentGoal"].(string)
 		if !ok {
 			return "", fmt.Errorf("AnalyzeAndPlanNextStep requires currentGoal (string) parameter")
 		}
 		return AnalyzeAndPlanNextStepTool(currentGoal)
-		
+
 	case "ExecuteSequentialStep":
 		stepDescription, ok1 := parsedArgs["stepDescription"].(string)
 		actionType, ok2 := parsedArgs["actionType"].(string)
 		target, ok3 := parsedArgs["target"].(string)
-		
+
 		if !ok1 || !ok2 || !ok3 {
 			return "", fmt.Errorf("ExecuteSequentialStep requires stepDescription, actionType, and target (string) parameters")
 		}
 		return ExecuteSequentialStepTool(stepDescription, actionType, target)
-		
+
+	case "MessageContact":
+		appName, ok1 := parsedArgs["appName"].(string)
+		contactName, ok2 := parsedArgs["contactName"].(string)
+		message, ok3 := parsedArgs["message"].(string)
+
+		if !ok1 || !ok2 || !ok3 {
+			return "", fmt.Errorf("MessageContact requires appName, contactName, and message (string) parameters")
+		}
+		return MessageContactTool(appName, contactName, message)
+
+	case "VisualTaskExecutor":
+		taskDescription, ok := parsedArgs["taskDescription"].(string)
+		if !ok {
+			return "", fmt.Errorf("VisualTaskExecutor requires taskDescription (string) parameter")
+		}
+		return VisualTaskExecutorTool(taskDescription)
+
 	default:
 		return "", fmt.Errorf("unknown desktop tool: %s", toolName)
 	}
