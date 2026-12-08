@@ -36,3 +36,6 @@ bin/
 
 # Configuration files with API keys
 apikey.txt
+
+/gcursor
+/gg

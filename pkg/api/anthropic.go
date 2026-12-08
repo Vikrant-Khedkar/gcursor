@@ -16,18 +16,17 @@ import (
 
 const (
 	AnthropicAPI = "https://api.anthropic.com/v1/messages"
-	Model        = "claude-3-5-sonnet-20241022"
+	Model        = "claude-opus-5-5"
 )
 
 // AnthropicRequest structure for Anthropic API
 type AnthropicRequest struct {
-	Model       string            `json:"model"`
-	MaxTokens   int               `json:"max_tokens"`
-	Messages    []Message         `json:"messages"`
-	Temperature float64           `json:"temperature,omitempty"`
-	System      string            `json:"system,omitempty"`
-	ToolChoice  *ToolChoice       `json:"tool_choice,omitempty"`
-	Tools       []Tool            `json:"tools,omitempty"`
+	Model      string      `json:"model"`
+	MaxTokens  int         `json:"max_tokens"`
+	Messages   []Message   `json:"messages"`
+	System     string      `json:"system,omitempty"`
+	ToolChoice *ToolChoice `json:"tool_choice,omitempty"`
+	Tools      []Tool      `json:"tools,omitempty"`
 }
 
 // ToolChoice specifies how the model should use tools
@@ -45,13 +44,13 @@ type Tool struct {
 
 // JSONSchema defines the structure for tool parameters or response format
 type JSONSchema struct {
-	Type                 string                    `json:"type"`
-	Properties           map[string]*JSONSchema    `json:"properties,omitempty"`
-	Required             []string                  `json:"required,omitempty"`
-	Items                *JSONSchema               `json:"items,omitempty"`
-	Enum                 []interface{}             `json:"enum,omitempty"`
-	Description          string                    `json:"description,omitempty"`
-	AdditionalProperties interface{}               `json:"additionalProperties,omitempty"`
+	Type                 string                 `json:"type"`
+	Properties           map[string]*JSONSchema `json:"properties,omitempty"`
+	Required             []string               `json:"required,omitempty"`
+	Items                *JSONSchema            `json:"items,omitempty"`
+	Enum                 []interface{}          `json:"enum,omitempty"`
+	Description          string                 `json:"description,omitempty"`
+	AdditionalProperties interface{}            `json:"additionalProperties,omitempty"`
 }
 
 // Message structure for Anthropic API
@@ -62,8 +61,8 @@ type Message struct {
 
 // ContentItem represents a single content item (text or image)
 type ContentItem struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	Type   string       `json:"type"`
+	Text   string       `json:"text,omitempty"`
 	Source *ImageSource `json:"source,omitempty"`
 }
 
@@ -87,11 +86,11 @@ type AnthropicResponse struct {
 
 // ContentBlock structure for Anthropic API
 type ContentBlock struct {
-	Type    string          `json:"type"`
-	Text    string          `json:"text,omitempty"`
-	ID      string          `json:"id,omitempty"`
-	Name    string          `json:"name,omitempty"`
-	Input   json.RawMessage `json:"input,omitempty"`
+	Type  string          `json:"type"`
+	Text  string          `json:"text,omitempty"`
+	ID    string          `json:"id,omitempty"`
+	Name  string          `json:"name,omitempty"`
+	Input json.RawMessage `json:"input,omitempty"`
 }
 
 // Usage structure for Anthropic API
@@ -124,7 +123,7 @@ func CreateMultiModalMessage(role, text, imageBase64 string) Message {
 			},
 		},
 	}
-	
+
 	return Message{
 		Role:    role,
 		Content: content,
@@ -143,7 +142,7 @@ func CreateImageMessage(role, imageBase64 string) Message {
 			},
 		},
 	}
-	
+
 	return Message{
 		Role:    role,
 		Content: content,
@@ -183,14 +182,14 @@ func SendMessagesWithOptions(messages []Message, apiKey string, systemPrompt str
 // SendMessagesWithOptionsAndContext sends messages with full control over request options and context for tracing
 func SendMessagesWithOptionsAndContext(ctx context.Context, messages []Message, apiKey string, systemPrompt string, tools []Tool, toolChoice *ToolChoice) (string, *Usage, error) {
 	tracer := tracing.GetGlobalTracer()
-	
+
 	// Start LLM span for tracing
 	ctx, span := tracer.StartLLMSpan(ctx, Model, "anthropic",
 		attribute.String("llm.request.system", systemPrompt),
 		attribute.Int("llm.request.message_count", len(messages)),
 	)
 	defer span.End()
-	
+
 	// Add input messages to span
 	if tracer.IsEnabled() {
 		for i, msg := range messages {
@@ -201,13 +200,12 @@ func SendMessagesWithOptionsAndContext(ctx context.Context, messages []Message, 
 		}
 	}
 	request := AnthropicRequest{
-		Model:       Model,
-		MaxTokens:   4096,
-		Messages:    messages,
-		Temperature: 0.2,
-		System:      systemPrompt,
-		Tools:       tools,
-		ToolChoice:  toolChoice,
+		Model:      Model,
+		MaxTokens:  16000,
+		Messages:   messages,
+		System:     systemPrompt,
+		Tools:      tools,
+		ToolChoice: toolChoice,
 	}
 
 	jsonData, err := json.Marshal(request)
@@ -273,7 +271,7 @@ func SendMessagesWithOptionsAndContext(ctx context.Context, messages []Message, 
 
 	// Add LLM usage metrics to span
 	tracer.AddLLMAttributes(span, response.Usage.InputTokens, response.Usage.OutputTokens, 0.2)
-	
+
 	// Record successful response
 	tracer.RecordEvent(span, "api_call_success",
 		attribute.Int("response.input_tokens", response.Usage.InputTokens),
@@ -296,21 +294,21 @@ func formatSchemaForPrompt(schema *JSONSchema) string {
 // ParseStructuredResponse attempts to parse a structured JSON response
 func ParseStructuredResponse(response string) (map[string]interface{}, error) {
 	var result map[string]interface{}
-	
+
 	// Try to find JSON in the response (it might be wrapped in other text)
 	startIdx := strings.Index(response, "{")
 	endIdx := strings.LastIndex(response, "}")
-	
+
 	if startIdx == -1 || endIdx == -1 || startIdx >= endIdx {
 		return nil, fmt.Errorf("no valid JSON found in response")
 	}
-	
+
 	jsonStr := response[startIdx : endIdx+1]
 	err := json.Unmarshal([]byte(jsonStr), &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse JSON: %w", err)
 	}
-	
+
 	return result, nil
 }
 
@@ -321,12 +319,12 @@ func ProcessStructuredPlannerResponse(response string) (string, error) {
 		// If parsing fails, return the original response
 		return response, nil
 	}
-	
+
 	responseType, ok := parsed["type"].(string)
 	if !ok {
 		return response, nil
 	}
-	
+
 	switch responseType {
 	case "conversation":
 		if message, ok := parsed["message"].(string); ok {
@@ -354,7 +352,7 @@ func ProcessStructuredPlannerResponse(response string) (string, error) {
 			return strings.Join(toolCalls, "\n"), nil
 		}
 	}
-	
+
 	return response, nil
 }
 
@@ -368,7 +366,7 @@ func ValidateResponseAgainstSchema(response map[string]interface{}, schema *JSON
 			}
 		}
 	}
-	
+
 	// Validate field types
 	if schema.Properties != nil {
 		for field, fieldSchema := range schema.Properties {
@@ -379,7 +377,7 @@ func ValidateResponseAgainstSchema(response map[string]interface{}, schema *JSON
 			}
 		}
 	}
-	
+
 	return nil
 }
 
@@ -419,7 +417,7 @@ func validateFieldType(value interface{}, schema *JSONSchema) error {
 			return fmt.Errorf("expected object, got %T", value)
 		}
 	}
-	
+
 	// Validate enum values
 	if schema.Enum != nil {
 		found := false
@@ -433,6 +431,6 @@ func validateFieldType(value interface{}, schema *JSONSchema) error {
 			return fmt.Errorf("value '%v' is not in allowed enum values", value)
 		}
 	}
-	
+
 	return nil
 }

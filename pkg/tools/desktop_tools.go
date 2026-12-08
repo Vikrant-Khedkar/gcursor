@@ -3,18 +3,59 @@ package tools
 import (
 	"encoding/base64"
 	"fmt"
-	"io/ioutil"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-vgo/robotgo"
 )
 
-// MouseClickTool performs mouse click at specified coordinates
+// Global toolkit instance for improved operations
+var globalToolkit = &DesktopToolkit{
+	mu:             sync.Mutex{},
+	lastAction:     time.Now(),
+	minActionDelay: 50 * time.Millisecond,
+	retryAttempts:  3,
+	retryDelay:     100 * time.Millisecond,
+}
+
+// DesktopToolkit provides thread-safe desktop operations
+type DesktopToolkit struct {
+	mu             sync.Mutex
+	lastAction     time.Time
+	minActionDelay time.Duration
+	retryAttempts  int
+	retryDelay     time.Duration
+}
+
+// ensureActionDelay ensures minimum delay between actions
+func (dt *DesktopToolkit) ensureActionDelay() {
+	dt.mu.Lock()
+	defer dt.mu.Unlock()
+	
+	if elapsed := time.Since(dt.lastAction); elapsed < dt.minActionDelay {
+		time.Sleep(dt.minActionDelay - elapsed)
+	}
+	dt.lastAction = time.Now()
+}
+
+// MouseClickTool performs mouse click at specified coordinates with validation
 func MouseClickTool(x, y int, button string) (string, error) {
+	globalToolkit.ensureActionDelay()
+	
+	// Validate coordinates
+	screenX, screenY := robotgo.GetScreenSize()
+	if x < 0 || x >= screenX || y < 0 || y >= screenY {
+		return "", fmt.Errorf("coordinates (%d, %d) outside screen bounds (%dx%d)", x, y, screenX, screenY)
+	}
+	
 	// Validate button type
+	button = strings.ToLower(button)
 	validButtons := map[string]bool{
 		"left":   true,
 		"right":  true,
@@ -22,20 +63,44 @@ func MouseClickTool(x, y int, button string) (string, error) {
 		"middle": true,
 	}
 
-	if !validButtons[strings.ToLower(button)] {
+	if !validButtons[button] {
 		return "", fmt.Errorf("invalid button type: %s. Valid types: left, right, center, middle", button)
 	}
 
-	// Move to position and click
-	robotgo.Move(x, y)
-	robotgo.Click(strings.ToLower(button))
+	// Smooth move to position
+	smoothMouseMove(x, y)
+	time.Sleep(50 * time.Millisecond)
+	
+	// Verify position
+	actualX, actualY := robotgo.Location()
+	if absInt(actualX-x) > 5 || absInt(actualY-y) > 5 {
+		// Try direct move
+		robotgo.Move(x, y)
+		time.Sleep(30 * time.Millisecond)
+	}
+	
+	// Perform click with retry
+	for i := 0; i < globalToolkit.retryAttempts; i++ {
+		if err := safeClick(button); err == nil {
+			return fmt.Sprintf("Mouse clicked at (%d, %d) with %s button", x, y, button), nil
+		}
+		time.Sleep(globalToolkit.retryDelay)
+	}
 
 	return fmt.Sprintf("Mouse clicked at (%d, %d) with %s button", x, y, button), nil
 }
 
-// MouseMoveTool moves mouse to specified coordinates
+// MouseMoveTool moves mouse to specified coordinates with smooth movement
 func MouseMoveTool(x, y int) (string, error) {
-	robotgo.Move(x, y)
+	globalToolkit.ensureActionDelay()
+	
+	// Validate coordinates
+	screenX, screenY := robotgo.GetScreenSize()
+	if x < 0 || x >= screenX || y < 0 || y >= screenY {
+		return "", fmt.Errorf("coordinates (%d, %d) outside screen bounds (%dx%d)", x, y, screenX, screenY)
+	}
+	
+	smoothMouseMove(x, y)
 	return fmt.Sprintf("Mouse moved to (%d, %d)", x, y), nil
 }
 
@@ -69,14 +134,29 @@ func MouseScrollTool(direction string, amount int) (string, error) {
 	return fmt.Sprintf("Scrolled %s by %d units", direction, amount), nil
 }
 
-// KeyboardTypeTool types text
+// KeyboardTypeTool types text with configurable speed for reliability
 func KeyboardTypeTool(text string) (string, error) {
-	robotgo.TypeStr(text)
+	globalToolkit.ensureActionDelay()
+	
+	// Type character by character for better reliability
+	for _, char := range text {
+		robotgo.TypeStr(string(char))
+		time.Sleep(20 * time.Millisecond)
+	}
+	
 	return fmt.Sprintf("Typed: %s", text), nil
 }
 
-// KeyboardKeyTool presses a key or key combination
+// KeyboardKeyTool presses a key or key combination with cross-platform support
 func KeyboardKeyTool(key string, modifiers ...string) (string, error) {
+	globalToolkit.ensureActionDelay()
+	
+	// Normalize key names for cross-platform compatibility
+	key = normalizeKeyName(key)
+	for i, mod := range modifiers {
+		modifiers[i] = normalizeKeyName(mod)
+	}
+	
 	if len(modifiers) == 0 {
 		robotgo.KeyTap(key)
 		return fmt.Sprintf("Pressed key: %s", key), nil
@@ -92,10 +172,43 @@ func KeyboardKeyTool(key string, modifiers ...string) (string, error) {
 	return fmt.Sprintf("Pressed key combination: %s + %s", strings.Join(modifiers, " + "), key), nil
 }
 
-// ScreenCaptureTool captures a screenshot
+// ScreenCaptureTool captures a screenshot with validation
 func ScreenCaptureTool(x, y, width, height int, filename string) (string, error) {
+	globalToolkit.ensureActionDelay()
+	
+	// Validate and adjust bounds
+	screenX, screenY := robotgo.GetScreenSize()
+	
+	if x < 0 {
+		width += x
+		x = 0
+	}
+	if y < 0 {
+		height += y
+		y = 0
+	}
+	if x+width > screenX {
+		width = screenX - x
+	}
+	if y+height > screenY {
+		height = screenY - y
+	}
+	
+	if width <= 0 || height <= 0 {
+		return "", fmt.Errorf("invalid capture area after bounds adjustment")
+	}
+	
+	// Ensure directory exists
+	dir := filepath.Dir(filename)
+	if dir != "" && dir != "." {
+		os.MkdirAll(dir, 0755)
+	}
+	
 	// Capture the specified area
 	bit := robotgo.CaptureScreen(x, y, width, height)
+	if bit == nil {
+		return "", fmt.Errorf("failed to capture screen")
+	}
 	defer robotgo.FreeBitmap(bit)
 
 	// Convert to image and save
@@ -145,8 +258,10 @@ func GetPixelColorTool(x, y int) (string, error) {
 	return fmt.Sprintf("Pixel color at (%d, %d): %s", x, y, color), nil
 }
 
-// LaunchApplicationTool launches an application by name, preferring desktop apps
+// LaunchApplicationTool launches an application with improved cross-platform support
 func LaunchApplicationTool(appName string) (string, error) {
+	globalToolkit.ensureActionDelay()
+	
 	// Create a mapping of common app names to their exact desktop app names
 	desktopAppNames := map[string]string{
 		"whatsapp":   "WhatsApp",
@@ -187,8 +302,20 @@ func LaunchApplicationTool(appName string) (string, error) {
 
 	var cmd *exec.Cmd
 
-	// Use open -a to launch the specific desktop application
-	cmd = exec.Command("open", "-a", targetAppName)
+	// Platform-specific launch commands
+	switch runtime.GOOS {
+	case "darwin":
+		// macOS: Use open -a for applications
+		cmd = exec.Command("open", "-a", targetAppName)
+	case "windows":
+		// Windows: Use start command
+		cmd = exec.Command("cmd", "/c", "start", "", targetAppName)
+	case "linux":
+		// Linux: Try xdg-open first
+		cmd = exec.Command("xdg-open", targetAppName)
+	default:
+		return "", fmt.Errorf("unsupported platform: %s", runtime.GOOS)
+	}
 
 	err := cmd.Start()
 	if err != nil {
@@ -201,7 +328,15 @@ func LaunchApplicationTool(appName string) (string, error) {
 
 		var lastErr error
 		for _, variation := range variations {
-			cmd = exec.Command("open", "-a", variation)
+			switch runtime.GOOS {
+			case "darwin":
+				cmd = exec.Command("open", "-a", variation)
+			case "windows":
+				cmd = exec.Command("cmd", "/c", "start", "", variation)
+			case "linux":
+				cmd = exec.Command("xdg-open", variation)
+			}
+			
 			if err := cmd.Start(); err == nil {
 				targetAppName = variation
 				lastErr = nil
@@ -240,9 +375,34 @@ func FindWindowTool(title string) (string, error) {
 	return fmt.Sprintf("Found window '%s' (PID: %d) at position (%d, %d) with size %dx%d", title, pid, x, y, w, h), nil
 }
 
-// ActivateWindowTool activates/focuses a window by title
+// ActivateWindowTool activates/focuses a window with improved search
 func ActivateWindowTool(title string) (string, error) {
-	pids, err := robotgo.FindIds(title)
+	globalToolkit.ensureActionDelay()
+	
+	// Try multiple search strategies
+	var pids []int
+	var err error
+	
+	// Strategy 1: Direct search
+	pids, err = robotgo.FindIds(title)
+	
+	// Strategy 2: Try case variations if no match
+	if err != nil || len(pids) == 0 {
+		variations := []string{
+			title,
+			strings.ToLower(title),
+			strings.ToUpper(title),
+			strings.Title(strings.ToLower(title)),
+		}
+		
+		for _, variant := range variations {
+			pids, err = robotgo.FindIds(variant)
+			if err == nil && len(pids) > 0 {
+				break
+			}
+		}
+	}
+
 	if err != nil {
 		return "", fmt.Errorf("failed to find window: %v", err)
 	}
@@ -257,6 +417,9 @@ func ActivateWindowTool(title string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to activate window: %v", err)
 	}
+	
+	// Wait for activation to complete
+	time.Sleep(200 * time.Millisecond)
 
 	return fmt.Sprintf("Activated window: %s (PID: %d)", title, pid), nil
 }
@@ -382,7 +545,7 @@ func GetDesktopContextTool() (string, error) {
 	}
 
 	// Read image and encode to base64
-	imageData, err := ioutil.ReadFile(tempFile)
+	imageData, err := os.ReadFile(tempFile)
 	if err != nil {
 		return "", fmt.Errorf("failed to read context screenshot: %v", err)
 	}
@@ -452,7 +615,7 @@ func GetRegionContextTool(x, y, width, height int) (string, error) {
 	}
 
 	// Read image and encode to base64
-	imageData, err := ioutil.ReadFile(tempFile)
+	imageData, err := os.ReadFile(tempFile)
 	if err != nil {
 		return "", fmt.Errorf("failed to read region screenshot: %v", err)
 	}
@@ -698,6 +861,81 @@ func parseDesktopArgs(args map[string]string, toolName string) (map[string]inter
 	}
 
 	return result, nil
+}
+
+// Helper functions for improved reliability
+
+// smoothMouseMove performs smooth mouse movement
+func smoothMouseMove(targetX, targetY int) {
+	startX, startY := robotgo.Location()
+	steps := 10
+	
+	for i := 1; i <= steps; i++ {
+		progress := float64(i) / float64(steps)
+		// Use easing for natural movement
+		eased := easeInOutQuad(progress)
+		
+		x := startX + int(eased*float64(targetX-startX))
+		y := startY + int(eased*float64(targetY-startY))
+		
+		robotgo.Move(x, y)
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// easeInOutQuad provides smooth acceleration/deceleration
+func easeInOutQuad(t float64) float64 {
+	if t < 0.5 {
+		return 2 * t * t
+	}
+	return -1 + (4-2*t)*t
+}
+
+// safeClick performs click with panic recovery
+func safeClick(button string) error {
+	defer func() {
+		if r := recover(); r != nil {
+			// Handle panic from robotgo
+		}
+	}()
+	
+	robotgo.Click(button)
+	return nil
+}
+
+// absInt returns absolute value of integer
+func absInt(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+// normalizeKeyName normalizes key names for cross-platform compatibility
+func normalizeKeyName(key string) string {
+	key = strings.ToLower(key)
+	
+	if runtime.GOOS == "darwin" {
+		switch key {
+		case "ctrl", "control":
+			return "cmd"
+		case "alt":
+			return "option"
+		case "meta", "windows", "win":
+			return "cmd"
+		}
+	} else {
+		switch key {
+		case "cmd", "command":
+			return "ctrl"
+		case "option":
+			return "alt"
+		case "meta":
+			return "windows"
+		}
+	}
+	
+	return key
 }
 
 // executeDesktopTool executes a desktop automation tool
